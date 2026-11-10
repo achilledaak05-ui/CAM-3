@@ -1,0 +1,363 @@
+/* ============================================================
+   CAM — APPLICATION MOBILE (espace membres)
+   Structure : accueil / communauté / vie spirituelle / pratique
+   ============================================================ */
+(function(){
+'use strict';
+var E=window.EGL, C=window.EGLCAM;
+function $(id){return document.getElementById(id)}
+function esc(s){return E.esc(s)}
+var ui={page:'accueil',mediaFavoris:[]};
+
+$('hd-church').textContent='CAM — Espace membres';
+$('hd-logo').textContent='CAM';
+
+/* Menu regroupé par usage (au lieu d'une liste plate de consignes) */
+var GROUPS=[
+  {titre:'🏠 Au quotidien',items:['accueil','membres','activites']},
+  {titre:'🙏 Vie spirituelle',items:['enseignements','vie-spirituelle','contributions']},
+  {titre:'👥 Communauté',items:['departements','notifications']}
+];
+var SOUS_TITRES={
+  accueil:'Votre église, en un coup d’œil',membres:'Profil, annuaire et carte de membre',
+  activites:'Cultes, événements et inscriptions',
+  enseignements:'Prédications, Bible et médiathèque','vie-spirituelle':'Prières, témoignages, accompagnement',
+  contributions:'Offrandes, dîmes, dons et projets',departements:'Groupes, responsables et plannings',
+  notifications:'Communications et rappels',menu:'Toutes les fonctions'
+};
+var MENU_MAP={};E.MENU_MOBILE.forEach(function(m){MENU_MAP[m.id]=m});
+
+/* ---------- Navigation ---------- */
+function renderFoot(){
+  var items=[['accueil','🏠','Accueil'],['activites','📅','Activités'],['membres','👥','Membres'],['contributions','💰','Contributions'],['menu','☰','Menu']];
+  $('foot').innerHTML=items.map(function(x){
+    var active=ui.page===x[0];
+    return '<button type="button" data-go="'+x[0]+'" class="'+(active?'on':'')+'"'+(active?' aria-current="page"':'')+'>'+
+      '<span class="ico" aria-hidden="true">'+x[1]+'</span><span class="nav-label">'+x[2]+'</span></button>';
+  }).join('');
+}
+$('foot').onclick=function(e){var b=e.target.closest('[data-go]');if(b)go(b.dataset.go)};
+$('hd-menu').onclick=function(){go('menu')};
+function go(p){
+  ui.page=p;
+  ui.animatePage=true;
+  var m=MENU_MAP[p],a=findAutre(p);
+  $('hd-title').textContent=m?m.label:(p==='menu'?'Menu':(a?a.label:'CAM'));
+  $('hd-church').textContent=SOUS_TITRES[p]||'CAM — Espace membres';
+  renderFoot();render();$('body').scrollTop=0;window.scrollTo(0,0);
+}
+function findAutre(id){return AUTRES.find(function(x){return x.id===id})}
+function short(){return '<p class="mu small" style="margin-bottom:12px">'+esc(SOUS_TITRES[ui.page]||'CAM')+'</p>'}
+function section(t,body){return '<div class="card"><h2>'+esc(t)+'</h2><hr>'+body+'</div>'}
+function empty(t){return '<div class="empty">'+esc(t)+'</div>'}
+
+/* ---------- Pages ---------- */
+function render(){
+  var h='';
+  switch(ui.page){
+    case 'accueil':h=pageAccueil();break;
+    case 'membres':h=pageMembres();break;
+    case 'activites':h=pageActivites();break;
+    case 'enseignements':h=pageEnseignements();break;
+    case 'vie-spirituelle':h=pageVieSpirituelle();break;
+    case 'contributions':h=pageContributions();break;
+    case 'departements':h=pageDepartements();break;
+    case 'notifications':h=pageNotifications();break;
+    case 'menu':h=pageMenu();break;
+    default:h=pageAutres(ui.page);
+  }
+  var body=$('body');
+  body.innerHTML=short()+h;
+  if(ui.animatePage){
+    body.classList.remove('page-enter');
+    void body.offsetWidth;
+    body.classList.add('page-enter');
+    ui.animatePage=false;
+    body.onanimationend=function(e){
+      if(e.target===body&&e.animationName==='mobile-page-in'){
+        body.classList.remove('page-enter');
+        body.onanimationend=null;
+      }
+    };
+  }
+  bind();
+}
+
+function pageAccueil(){
+  var notifs=E.list('notifications').slice(0,4);
+  var events=E.list('events').filter(function(x){return (x.date||'')>=E.today()}).sort(function(a,b){return (a.date||'').localeCompare(b.date||'')}).slice(0,3);
+  var naiss=E.list('members').filter(function(m){return m.naissance&&m.naissance.slice(5)===E.today().slice(5)});
+  var welcome='<div class="welcome-surface"><img class="welcome-portrait" src="personne-souriante.svg" alt="Illustration d’une personne souriante">'+
+      '<span class="welcome-kicker">ESPACE MEMBRES · CAM</span>'+
+      '<h1>Bienvenue dans votre communauté</h1>'+
+      '<p>Restez connectés à la vie de votre église.</p>'+
+    '</div>';
+  var stats=welcome+'<div class="stats">'+
+      '<div class="stat"><b>'+E.list('members').length+'</b><small>Membres</small></div>'+
+      '<div class="stat ok"><b>'+E.list('events').length+'</b><small>Événements</small></div>'+
+      '<div class="stat info"><b>'+E.list('registrations').length+'</b><small>Inscriptions</small></div>'+
+      '<div class="stat warn"><b>'+C.DEPARTEMENTS.length+'</b><small>Départements</small></div>'+
+    '</div>';
+  return stats+section('Actualités, annonces et informations principales',
+      (notifs.length?notifs.map(function(n){return '<div class="item"><div class="grow"><div class="t">'+esc(n.titre)+'</div><div class="s">'+esc(n.corps||'')+' · '+esc(E.fmtShort(n.date))+'</div></div></div>'}).join(''):empty('Aucune annonce.')))+
+    section('Verset du jour',
+      '<div class="verse">« Car rien n’est impossible à Dieu. » <span class="mu">— Luc 1:37</span></div>'+
+      '<p class="mu small">Programmes de lecture et médiathèque disponibles dans <b>Enseignements</b>.</p>')+
+    section('Prochains rendez-vous',
+      (events.length?events.map(function(e){return '<div class="item"><div class="grow"><div class="t">'+esc(e.titre)+'</div><div class="s">'+esc(E.fmtDate(e.date))+(e.heure?' à '+esc(e.heure):'')+(e.lieu?' · '+esc(e.lieu):'')+'</div></div></div>'}).join(''):empty('Aucun événement à venir.')))+
+    section('Anniversaires et informations importantes',
+      (naiss.length?naiss.map(function(m){return '<div class="item"><div class="grow"><div class="t">🎂 '+esc(E.fullName(m))+'</div><div class="s">'+esc(m.departement||'')+'</div></div></div>'}).join(''):'<p class="mu">Aucun anniversaire aujourd’hui.</p>'))+
+    section('Accès rapide','<div class="tiles">'+
+      '<button class="tile" data-go="activites"><span class="ico">📅</span><b>Activités</b><small>S’inscrire à un culte</small></button>'+
+      '<button class="tile" data-go="contributions"><span class="ico">💰</span><b>Contributions</b><small>Faire une offrande</small></button>'+
+      '<button class="tile" data-go="membres"><span class="ico">👥</span><b>Ma carte</b><small>Carte numérique</small></button>'+
+      '<button class="tile" data-go="menu"><span class="ico">☰</span><b>Toutes les fonctions</b><small>Menu complet</small></button>'+
+    '</div>');
+}
+
+function pageMembres(){
+  var me=E.list('members')[0]||{prenom:'',nom:'',tel:'',email:'',departement:''};
+  var q=E.norm(ui.memberQuery||'');
+  var annuaire=E.list('members').filter(function(m){return !q||E.norm(E.fullName(m)+' '+(m.departement||'')).indexOf(q)!==-1});
+  var qr='';
+  try{var qg=qrcode(0,'L');qg.addData('MEMBRE|'+me.id);qg.make();qr=qg.createImgTag(4,2)}catch(e){qr='<span class="mu">QR indisponible</span>'}
+  return section('Profil personnel',
+      '<div class="grid g2">'+
+      '<div class="field"><label>Prénoms</label><input id="pf-prenom" value="'+esc(me.prenom||'')+'"></div>'+
+      '<div class="field"><label>Nom</label><input id="pf-nom" value="'+esc(me.nom||'')+'"></div>'+
+      '<div class="field"><label>Téléphone</label><input id="pf-tel" value="'+esc(me.tel||'')+'"></div>'+
+      '<div class="field"><label>E-mail</label><input id="pf-email" value="'+esc(me.email||'')+'"></div>'+
+      '<div class="field"><label>Département ou groupe</label><select id="pf-dep">'+E.DEPARTEMENTS.map(function(d){return '<option'+(d===me.departement?' selected':'')+'>'+esc(d)+'</option>'}).join('')+'</select></div>'+
+      '<div class="field"><label>Date de naissance</label><input type="date" id="pf-naiss" value="'+esc(me.naissance||'')+'"></div>'+
+      '</div><div class="btn-row"><button class="btn pri" id="pf-save">💾 Enregistrer mon profil</button></div>')+
+    section('Carte de membre numérique avec QR Code',
+      '<div class="member-card"><b>'+esc(E.state.settings.short)+'</b><div style="font-size:1.15em;margin:6px 0">'+esc(E.fullName(me))+'</div>'+
+      '<div class="mu" style="color:inherit;opacity:.85">'+esc(me.departement||'Membre')+' · N° '+esc(me.id)+'</div>'+
+      '<div class="qr">'+qr+'</div></div>'+
+      '<p class="mu small">Cette carte est personnelle. Le QR Code de l’église pour les offrandes est un autre QR Code (page externe de paiement).</p>')+
+    section('Annuaire et recherche des membres selon les droits d’accès',
+      '<input class="search" id="mb-q" placeholder="🔍 Rechercher un membre…" value="'+esc(ui.memberQuery||'')+'">'+
+      '<div style="margin-top:10px">'+(annuaire.length?annuaire.map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(E.fullName(m))+'</div><div class="s">'+esc([m.departement,E.mask(m.tel)].filter(Boolean).join(' · '))+'</div></div></div>'}).join(''):empty('Aucun membre trouvé.'))+'</div>')+
+    section('Appartenance à un département ou groupe',
+      '<p class="mu">'+esc(me.departement||'Aucun département renseigné')+'</p><button class="btn sm" data-go="departements">Voir les départements</button>');
+}
+
+function pageActivites(){
+  var ev=E.list('events').slice().sort(function(a,b){return (a.date||'').localeCompare(b.date||'')});
+  var registrations=E.list('registrations').slice().sort(function(a,b){return (b.registeredAt||'').localeCompare(a.registeredAt||'')});
+  return section('Calendrier des cultes, réunions, séminaires et conférences',
+      (ev.length?ev.map(function(e){
+        var nb=registrations.filter(function(r){return r.eventId===e.id}).length;
+        return '<div class="item"><div class="grow"><div class="t">'+esc(e.titre)+'</div><div class="s">'+esc(e.type||'')+' · '+esc(E.fmtDate(e.date))+(e.heure?' à '+esc(e.heure):'')+(e.lieu?' · '+esc(e.lieu):'')+' · '+nb+' inscrit(s)</div></div>'+
+        '<div class="acts"><button class="btn sm pri" data-inscrire="'+esc(e.id)+'">S’inscrire</button></div></div>';
+      }).join(''):empty('Aucun événement.')))+
+    section('Détails des événements, lieux et horaires',
+      ev.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Événement</th><th>Type</th><th>Date</th><th>Heure</th><th>Lieu</th></tr></thead><tbody>'+
+        ev.map(function(e){return '<tr><td>'+esc(e.titre)+'</td><td>'+esc(e.type||'')+'</td><td>'+esc(E.fmtShort(e.date))+'</td><td>'+esc(e.heure||'')+'</td><td>'+esc(e.lieu||'')+'</td></tr>'}).join('')+'</tbody></table></div>':empty('Aucun détail.'))+
+    section('Inscriptions récentes',
+      '<div class="list">'+(registrations.length?registrations.slice(0,8).map(function(r){
+        return '<div class="item"><div class="grow"><div class="t">'+esc(r.memberName)+'</div><div class="s">'+esc(r.eventName)+' · '+esc(E.fmtShort(r.date))+'</div></div>'+
+          '<span class="badge '+(r.present?'ok':'warn')+'">'+(r.present?'Présent':'Inscrit')+'</span></div>';
+      }).join(''):empty('Aucune inscription pour le moment.'))+'</div>')+
+    section('Gestion des équipes et des plannings',
+      '<p class="mu">Les plannings par département sont consultables dans <b>Départements</b>.</p><button class="btn sm" data-go="departements">Voir les plannings</button>');
+}
+
+function openRegistration(eventId){
+  if($('registration-modal'))return;
+  var event=E.find('events',eventId),members=E.list('members');
+  if(!event){E.toast('Événement introuvable.');return}
+  if(!members.length){E.toast('Aucun membre enregistré. Contactez un responsable.');return}
+  var overlay=document.createElement('div');
+  overlay.className='modal';
+  overlay.id='registration-modal';
+  overlay.innerHTML='<div class="box"><h2>Inscription à '+esc(event.titre)+'</h2><hr>'+
+    '<form id="registration-form"><p class="mu small">'+esc(E.fmtDate(event.date))+(event.heure?' · '+esc(event.heure):'')+'</p>'+
+    '<label for="registration-member">Sélectionnez votre nom</label>'+
+    '<select id="registration-member" required><option value="">— Choisir un membre —</option>'+
+    members.map(function(m){return '<option value="'+esc(m.id)+'">'+esc(E.fullName(m))+(m.departement?' · '+esc(m.departement):'')+'</option>'}).join('')+'</select>'+
+    '<div class="btn-row"><button class="btn pri" type="submit">Confirmer l’inscription</button>'+
+    '<button class="btn" type="button" data-registration-close>Annuler</button></div></form></div>';
+  document.body.appendChild(overlay);
+  overlay.onclick=function(e){
+    if(e.target===overlay||e.target.closest('[data-registration-close]'))overlay.remove();
+  };
+  $('registration-form').onsubmit=function(e){
+    e.preventDefault();
+    var member=E.find('members',$('registration-member').value);
+    if(!member){E.toast('Sélectionnez un membre.');return}
+    var apiBase=(E.state.settings.apiBase||(/^https?:$/.test(location.protocol)?location.origin:'')).replace(/\/$/,'');
+    if(apiBase){
+      var registrationButton=$('registration-form').querySelector('button[type="submit"]');
+      registrationButton.disabled=true;
+      fetch(apiBase+'/api/public/registrations',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({eventId:event.id,memberId:member.id})
+      }).then(function(response){
+        return response.json().then(function(data){return {ok:response.ok,data:data}});
+      }).then(function(result){
+        if(!result.ok)throw new Error(result.data.message||'L’inscription n’a pas pu être enregistrée.');
+        E.add('registrations',{
+          id:result.data.id,eventId:event.id,eventName:event.titre,memberId:member.id,
+          memberName:E.fullName(member).trim(),date:E.today(),registeredAt:new Date().toISOString(),
+          present:false,presentAt:''
+        });
+        E.audit('Inscription à un événement',event.titre,E.fullName(member));
+        overlay.remove();E.toast('✅ Inscription enregistrée');render();
+      }).catch(function(error){
+        E.toast(error.message||'Le serveur est injoignable. L’inscription n’a pas été enregistrée.');
+        registrationButton.disabled=false;
+      });
+      return;
+    }
+    if(E.list('registrations').some(function(r){return r.eventId===event.id&&r.memberId===member.id})){
+      overlay.remove();E.toast('Ce membre est déjà inscrit à cet événement.');return;
+    }
+    E.add('registrations',{
+      eventId:event.id,eventName:event.titre,memberId:member.id,
+      memberName:E.fullName(member).trim(),date:E.today(),registeredAt:new Date().toISOString(),
+      present:false,presentAt:''
+    });
+    E.audit('Inscription à un événement',event.titre,E.fullName(member));
+    overlay.remove();E.toast('✅ Inscription enregistrée');render();
+  };
+}
+
+function pageEnseignements(){
+  var M=E.list('media');
+  return section('Prédications audio et vidéo',
+      (M.filter(function(m){return m.type.toLowerCase().indexOf('prédication')!==-1}).map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+esc(m.type)+' · '+esc(m.reference||'')+'</div></div><span class="badge info">'+esc(m.support||'audio')+'</span></div>'}).join('')||empty('Aucune prédication.')))+
+    section('Enseignements et études bibliques',
+      (M.filter(function(m){return m.type.toLowerCase().indexOf('enseignement')!==-1}).map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+esc(m.reference||'')+'</div></div></div>'}).join('')||empty('Aucun enseignement.')))+
+    section('Verset du jour et programmes de lecture',
+      '<div class="verse">« Car rien n’est impossible à Dieu. » <span class="mu">— Luc 1:37</span></div>'+
+      '<p class="mu small">Programme de lecture : Évangile selon Luc, 1 chapitre par jour.</p>')+
+    section('Favoris et historique de consultation',
+      '<div class="list">'+M.map(function(m){var f=ui.mediaFavoris.indexOf(m.id)!==-1;return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+(f?'★ Dans les favoris':'Consulté')+'</div></div><button class="btn sm" data-fav="'+esc(m.id)+'">'+(f?'★ Retirer':'☆ Favori')+'</button></div>'}).join('')+'</div>');
+}
+
+function pageVieSpirituelle(){
+  var P=E.list('prayers'),T=E.list('testimonies');
+  return section('Envoi de demandes de prière',
+      '<div class="field"><label>Votre demande</label><textarea id="vs-priere" placeholder="Écrivez votre demande…"></textarea></div>'+
+      '<label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:.9em"><input type="checkbox" id="vs-conf" checked> Confidentielle (suivi réservé aux responsables autorisés)</label>'+
+      '<div class="btn-row"><button class="btn pri" id="vs-send">📨 Envoyer la demande</button></div>'+
+      '<div class="list" style="margin-top:12px">'+(P.length?P.slice(0,5).map(function(p){return '<div class="item"><div class="grow"><div class="t">'+esc(String(p.contenu||'').slice(0,60))+'</div><div class="s">'+esc(E.fmtShort(p.date))+(p.confidentiel?' · 🔒 Confidentielle':'')+'</div></div></div>'}).join(''):empty('Aucune demande.'))+'</div>')+
+    section('Partage de témoignages',
+      '<div class="field"><label>Votre témoignage</label><textarea id="vs-temoignage" placeholder="Partagez votre témoignage…"></textarea></div>'+
+      '<div class="btn-row"><button class="btn pri" id="vs-pub">📢 Publier</button></div>'+
+      '<div class="list" style="margin-top:12px">'+(T.length?T.slice(0,5).map(function(t){return '<div class="item"><div class="grow"><div class="t">'+esc(String(t.contenu||'').slice(0,80))+'</div><div class="s">'+esc(E.fmtShort(t.date))+'</div></div></div>'}).join(''):empty('Aucun témoignage.'))+'</div>')+
+    section('Demande d’accompagnement pastoral',
+      '<div class="field"><label>Motif</label><input id="vs-pastoral" placeholder="Ex. rendez-vous, suivi, visite…"></div>'+
+      '<div class="btn-row"><button class="btn pri" id="vs-past">Demander un accompagnement</button></div>')+
+    '<div class="notice">🔒 <b>Confidentialité</b> : le suivi est réservé aux responsables autorisés.</div>';
+}
+
+function pageContributions(){
+  var C=E.list('contributions');
+  var url='../3-E-Offring/index.html';
+  return section('Offrandes, dîmes, dons et projets spéciaux',
+      '<div class="tiles">'+E.TYPES_CONTRIB.map(function(t){return '<div class="tile"><span class="ico">💰</span><b>'+esc(t)+'</b><small>Contribution en FCFA</small></div>'}).join('')+'</div>')+
+    '<div class="btn-row"><a class="btn pri" href="'+url+'">Ouvrir la page de contribution →</a></div>'+
+    section('Mes contributions',
+      (C.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Référence</th><th>Type</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+
+        C.slice(0,10).map(function(c){return '<tr><td>'+esc(c.reference)+'</td><td>'+esc(c.type)+'</td><td>'+esc(E.money(c.montant))+'</td><td>'+esc(c.statut)+'</td></tr>'}).join('')+'</tbody></table></div>':empty('Aucune contribution enregistrée.')));
+}
+
+function pageDepartements(){
+  var D=E.list('departments'),M=E.list('members');
+  var parDep={};M.forEach(function(m){var k=m.departement||'—';parDep[k]=(parDep[k]||0)+1});
+  var items=D.map(function(d){return {label:d.nom,value:parDep[d.nom]||0}});
+  return section('Chorale et louange, accueil, intercession, protocole, jeunesse, évangélisation, etc.',
+      E.cssChart(items,'Membres par département — CAM')+
+      '<div class="list">'+D.map(function(d){return '<div class="item"><div class="grow"><div class="t">'+esc(d.nom)+'</div><div class="s">'+esc(d.responsable||'Responsable non renseigné')+' · '+(parDep[d.nom]||0)+' membre(s)</div></div></div>'}).join('')+'</div>')+
+    section('Gestion des responsables, membres, plannings et activités',
+      '<p class="mu">Chaque département dispose de responsables, de membres, de plannings et d’activités.</p>'+
+      '<div class="btn-row"><button class="btn" data-go="activites">Voir les activités</button></div>')+
+    section('Gestion des bénévoles et des formations',
+      '<p class="mu">Disponibilités, plannings des bénévoles, inscriptions aux formations et attestations.</p>'+
+      '<div class="tiles"><button class="tile" data-autre="volunteers"><span class="ico">🤝</span><b>Bénévoles</b><small>Disponibilités et plannings</small></button>'+
+      '<button class="tile" data-autre="trainings"><span class="ico">🎓</span><b>Formations</b><small>Inscriptions, présences, attestations</small></button></div>');
+}
+
+function pageNotifications(){
+  var N=E.list('notifications');
+  return section('Communications et rappels',
+      (N.length?N.map(function(n){return '<div class="item"><div class="grow"><div class="t">🔔 '+esc(n.titre)+'</div><div class="s">'+esc(n.corps||'')+' · '+esc(n.cible||'Tous')+' · '+esc(E.fmtShort(n.date))+'</div></div></div>'}).join(''):empty('Aucune notification.')))+
+    '<div class="notice">Annonces et rappels ciblés par département.</div>';
+}
+
+function pageMenu(){
+  var h=GROUPS.map(function(g){
+    return section(g.titre,'<div class="tiles">'+g.items.map(function(id){
+      var m=MENU_MAP[id];
+      return '<button class="tile" data-go="'+id+'"><span class="ico">'+m.ico+'</span><b>'+esc(m.label)+'</b><small>'+esc(SOUS_TITRES[id]||'')+'</small></button>';
+    }).join('')+'</div>');
+  }).join('');
+  return h+section('🗂️ Registres',
+      '<div class="tiles">'+AUTRES.map(function(a){
+        return '<button class="tile" data-autre="'+a.id+'"><span class="ico">'+a.ico+'</span><b>'+esc(a.label)+'</b><small>'+E.list(a.id).length+' entrée(s)</small></button>';
+      }).join('')+'</div>');
+}
+
+/* Registres de la vie communautaire */
+var AUTRES=[
+  {id:'newcomers',label:'Nouveaux convertis',desc:'Accueil et orientation',ico:'🌱'},
+  {id:'pastoral',label:'Suivi pastoral',desc:'Accompagnement confidentiel',ico:'🕊️'},
+  {id:'children',label:'Enfants / classes',desc:'Classes et responsables',ico:'🧒'},
+  {id:'house_groups',label:'Groupes de maison',desc:'Réunions et comptes rendus',ico:'🏠'},
+  {id:'equipment',label:'Matériel',desc:'Inventaire et affectations',ico:'🎚️'},
+  {id:'trainings',label:'Formations',desc:'Inscriptions et attestations',ico:'🎓'},
+  {id:'library',label:'Bibliothèque',desc:'Documents et ressources',ico:'📚'},
+  {id:'volunteers',label:'Bénévoles',desc:'Disponibilités et plannings',ico:'🤝'}
+];
+function pageAutres(id){
+  var a=AUTRES.find(function(x){return x.id===id});if(!a)return empty('Module inconnu.');
+  var L=E.list(id);
+  return section(a.label,'<p class="mu">'+esc(a.desc)+'</p>'+
+    '<div class="field"><label>Ajouter une entrée</label><input id="au-lib" placeholder="Libellé"></div>'+
+    '<div class="btn-row"><button class="btn pri" id="au-add">➕ Ajouter</button></div>'+
+    '<div class="list" style="margin-top:12px">'+(L.length?L.map(function(x){return '<div class="item"><div class="grow"><div class="t">'+esc(x.libelle||x.titre||x.id)+'</div><div class="s">'+esc(E.fmtShort(x.date))+'</div></div><button class="btn sm danger" data-au-del="'+esc(x.id)+'">🗑</button></div>'}).join(''):empty('Aucune entrée.'))+'</div>');
+}
+
+/* ---------- Événements ---------- */
+function bind(){
+  document.querySelectorAll('[data-go]').forEach(function(b){b.onclick=function(){go(b.dataset.go)}});
+  document.querySelectorAll('[data-autre]').forEach(function(b){b.onclick=function(){go(b.dataset.autre)}});
+  var q=$('mb-q');if(q)q.oninput=function(){ui.memberQuery=this.value;render();var e=$('mb-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}};
+  var pf=$('pf-save');if(pf)pf.onclick=function(){
+    var me=E.list('members')[0];if(!me){me=E.add('members',{})} 
+    E.update('members',me.id,{prenom:$('pf-prenom').value,nom:$('pf-nom').value,tel:$('pf-tel').value,email:$('pf-email').value,departement:$('pf-dep').value,naissance:$('pf-naiss').value});
+    E.audit('Profil modifié','Mise à jour du profil personnel',me.id);E.toast('✅ Profil enregistré');render();
+  };
+  document.querySelectorAll('[data-inscrire]').forEach(function(b){b.onclick=function(){
+    openRegistration(b.dataset.inscrire);
+  }});
+  document.querySelectorAll('[data-fav]').forEach(function(b){b.onclick=function(){
+    var i=ui.mediaFavoris.indexOf(b.dataset.fav);if(i===-1)ui.mediaFavoris.push(b.dataset.fav);else ui.mediaFavoris.splice(i,1);render();
+  }});
+  var v1=$('vs-send');if(v1)v1.onclick=function(){var v=$('vs-priere').value.trim();if(!v)return E.toast('Écrivez votre demande');E.add('prayers',{contenu:v,confidentiel:$('vs-conf').checked,date:E.today()});E.toast('✅ Demande envoyée');render()};
+  var v2=$('vs-pub');if(v2)v2.onclick=function(){var v=$('vs-temoignage').value.trim();if(!v)return E.toast('Écrivez votre témoignage');E.add('testimonies',{contenu:v,date:E.today()});E.toast('✅ Témoignage publié');render()};
+  var v3=$('vs-past');if(v3)v3.onclick=function(){var v=$('vs-pastoral').value.trim();if(!v)return E.toast('Indiquez le motif');E.add('pastoral',{libelle:v,date:E.today(),confidentiel:true});E.toast('✅ Demande envoyée');render()};
+  var aa=$('au-add');if(aa)aa.onclick=function(){var v=$('au-lib').value.trim();if(!v)return;E.add(ui.page,{libelle:v,date:E.today()});E.toast('✅ Ajouté');render()};
+  document.querySelectorAll('[data-au-del]').forEach(function(b){b.onclick=function(){E.remove(ui.page,b.dataset.auDel);render()}});
+}
+
+var apiBase=(E.state.settings.apiBase||(/^https?:$/.test(location.protocol)?location.origin:'')).replace(/\/$/,'');
+if(apiBase){
+  fetch(apiBase+'/api/public/bootstrap').then(function(response){
+    if(!response.ok)throw new Error('Le service des données CAM n’est pas disponible.');
+    return response.json();
+  }).then(function(data){
+    E.state.events=data.events||[];
+    E.state.members=data.members||[];
+    renderFoot();render();
+  }).catch(function(error){
+    renderFoot();
+    document.getElementById('app').innerHTML='<div class="card"><h2>Service indisponible</h2><p class="mu">'+esc(error.message||'Le serveur est injoignable. Réessayez plus tard.')+'</p></div>';
+  });
+}else{
+  renderFoot();render();
+}
+})();

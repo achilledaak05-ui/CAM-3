@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Administration web — CAM</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  /* Styles propres à l'administration web (ex web/theme.css) */
+  .recap{background:var(--surface2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:14px;margin-top:10px}
+  .flow-step{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+  .flow-step:last-child{border-bottom:0}
+  .flow-step b{min-width:170px;color:var(--accent);font-size:.85em}
+  .flow-step span{font-size:.86em;color:var(--muted)}
+  .rules li{font-size:.86em;color:var(--muted);margin-bottom:6px;line-height:1.5}
+  .big-num{font:700 1.7em var(--font-title);color:var(--accent)}
+  /* Écran de connexion intégré à la page : aucune redirection, donc aucune boucle */
+  .gate-wrap{min-height:100vh;display:grid;place-items:center;padding:20px}
+  .gate-box{width:100%;max-width:460px;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:32px 28px;box-shadow:var(--shadow)}
+  .gate-box .logo{margin-bottom:16px}
+  .gate-msg{margin-top:12px;padding:12px;border-radius:var(--radius-sm);font-size:.86em;background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);color:#ffb3b3}
+  .gate-hint{background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);color:var(--accent-2);padding:11px 12px;border-radius:var(--radius-sm);font-size:.8em;margin-top:14px}
+</style>
+<script src="qrcode.js"></script>
+<script src="store.js"></script>
+<script src="cam.js"></script>
+<script src="auth.js"></script>
+
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><div class="logo" id="brand-logo">CAM</div><div><b id="brand-name">CAM</b><span>Administration web</span></div></div>
+    <nav class="nav" id="nav">
+      <div class="grp">Chargement…</div>
+      <a class="btn sm" href="connexion.html" style="margin:6px 12px">🔑 Se connecter</a>
+      <div class="grp">Modules CAM</div>
+      <div style="padding:4px 12px" class="mu small">Départements · Statistiques · Préparation du culte · Programmes · Comptes rendus</div>
+    </nav>
+    <div class="side-foot">Espace administratif et financier réservé aux personnes autorisées.</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="tt"><b id="top-title">Vue d'ensemble</b><small id="top-sub">—</small></div>
+      <span class="badge ac" id="who">—</span>
+      <button class="btn sm" id="btn-account" type="button">🔑 Mon compte</button>
+      <button class="btn sm danger" id="btn-logout" type="button">Déconnexion</button>
+    </header>
+    <main class="page" id="page">
+      <div class="card" id="boot-fallback" style="border-left:4px solid var(--accent)">
+        <h2>Administration web — CAM</h2>
+        <p class="mu">Chargement de l'espace d'administration et des graphiques…</p>
+        <p class="mu small">Si rien ne s'affiche : <a href="connexion.html">ouvrir la page de connexion</a>
+        ou recharger la page (Cmd + R).</p>
+      </div>
+    </main>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   ADMINISTRATION WEB — gestion membres, départements, présences,
+   finances, rapports, droits d'accès et modules CAM
+   ============================================================ */
+(function(){
+'use strict';
+var E=window.EGL;
+var A=window.EGLAuth||{
+  isActive:function(){return false},isEligible:function(){return false},isAdmin:function(){return false},
+  can:function(){return false},roleLabel:function(){return ''},current:function(){return null},
+  requireLogin:function(){return false},logout:function(){location.href='connexion.html'}
+};
+var C=window.EGLCAM||{DEPARTEMENTS:[],FONCTIONS:[],STATS:[],PROGRAMMES:[],ORDRE_CULTE:[],CHECK_LIST:[]};
+// Si les scripts du dossier n'ont pas pu être chargés, on l'affiche clairement
+// au lieu de laisser le formulaire se renvoyer indéfiniment sur lui-même.
+if(!E||!window.EGLAuth){
+  var p0=document.getElementById('page');
+  if(p0)p0.innerHTML='<div class="card" style="border-left:4px solid var(--bad)">'+
+    '<h2>⚠️ Initialisation impossible</h2>'+
+    '<p class="mu">Un script requis est absent ou n’a pas pu démarrer. Vérifiez la console du navigateur pour connaître l’erreur précise.</p>'+
+    '<button class="btn" onclick="location.reload()">🔄 Recharger</button></div>';
+  return;
+}
+// On vérifie la session SANS rediriger : la connexion se fait dans cette page.
+var logged=false;
+try{logged=!!(A.isActive());}catch(e){logged=false}
+function $(id){return document.getElementById(id)}
+function esc(s){return E.esc(s)}
+var ui={page:'board',q:'',rapport:'Journalier',retraitTab:'demandes',camTab:'fiche',attendanceEvent:''};
+
+/* ---------- Navigation ---------- */
+var NAV=[
+  {grp:'📊 Tableau de bord'},
+  {id:'board',label:'Tableau de bord',ico:'🏠'},
+  {id:'cam-stats',label:'Statistiques CAM',ico:'📊'},
+  {grp:'👥 Communauté'},
+  {id:'members',label:'Membres',ico:'👥'},
+  {id:'families',label:'Familles',ico:'👨‍👩‍👧'},
+  {id:'cam-departements',label:'Départements CAM',ico:'🎛️'},
+  {id:'departments',label:'Fiches départements',ico:'🗂️'},
+  {id:'attendance',label:'Présences',ico:'✅'},
+  {id:'events',label:'Cultes et événements',ico:'📅'},
+  {grp:'📝 Culte & suivi'},
+  {id:'preparations',label:'Préparation du culte',ico:'📝'},
+  {id:'programmes',label:'Programmes / feuilles de route',ico:'🎚️'},
+  {id:'reports',label:'Comptes rendus de culte',ico:'📄'},
+  {id:'followups',label:'Journal de suivi',ico:'📜'},
+  {id:'cam-base',label:'Base de données CAM',ico:'🗄️'},
+  {grp:'💰 Finances'},
+  {id:'offrandes',label:'Offrandes / Dîmes / Dons',ico:'💵'},
+  {id:'projets',label:'Projets spéciaux',ico:'🎯'},
+  {id:'budgets',label:'Budgets',ico:'📐'},
+  {id:'retraits',label:'Retraits et transferts',ico:'↗️'},
+  {id:'depenses',label:'Dépenses',ico:'🧾'},
+  {id:'transactions',label:'Transactions',ico:'🔄'},
+  {id:'rapports',label:'Rapports et rapprochement',ico:'📑'},
+  {grp:'🗂️ Ressources'},
+  {id:'ressources',label:'Ressources & vie spirituelle',ico:'🧩'},
+  {id:'access_files',label:'Fichiers des applications',ico:'📦'},
+  {id:'audit',label:'Journal d’audit',ico:'📜'},
+  {grp:'⚙️ Configuration'},
+  {id:'qr-permanent',label:'QR Code permanent',ico:'📷'},
+  {id:'config',label:'Configuration',ico:'⚙️'},
+  {id:'cam-acces',label:'Comptes & accès',ico:'🔑'}
+];
+function renderNav(){
+  var visible=[],group=null;
+  NAV.forEach(function(n){
+    if(n.grp){group=n;return}
+    if(!A.can(n.id))return;
+    if(group)visible.push(group);
+    visible.push(n);group=null;
+  });
+  $('nav').innerHTML=visible.map(function(n){
+    if(n.grp)return '<div class="grp">'+esc(n.grp)+'</div>';
+    return '<button type="button" data-nav="'+n.id+'" class="'+(ui.page===n.id?'on':'')+'"><span class="ico">'+n.ico+'</span>'+esc(n.label)+'</button>';
+  }).join('');
+}
+$('nav').onclick=function(e){var b=e.target.closest('[data-nav]');if(b)go(b.dataset.nav)};
+function go(p){
+  if(!A.can(p)){E.toast('⛔ Vous n’avez pas accès à ce module.');p=A.homePage();if(!A.can(p))p='access-denied'}
+  ui.page=p;ui.q='';var n=NAV.find(function(x){return x.id===p});$('top-title').textContent=n?n.label:(SCHEMAS[collOf(p)]?SCHEMAS[collOf(p)].title:p);renderNav();render();window.scrollTo(0,0)
+}
+function head(t,s){return '<div class="page-head"><div><h1>'+esc(t)+'</h1><p>'+esc(s||'')+'</p></div></div>'}
+function card(t,b){return '<div class="card"><h2>'+esc(t)+'</h2><hr>'+b+'</div>'}
+function notice(t,k){return '<div class="notice '+(k||'')+'">'+t+'</div>'}
+function table(headers,rows){return '<div class="tbl-wrap"><table class="tbl"><thead><tr>'+headers.map(function(h){return '<th>'+esc(h)+'</th>'}).join('')+'</tr></thead><tbody>'+(rows.length?rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+c+'</td>'}).join('')+'</tr>'}).join(''):'<tr><td colspan="'+headers.length+'" class="mu">Aucune donnée.</td></tr>')+'</tbody></table></div>'}
+
+/* ---------- Graphiques SVG (aucune dépendance, fonctionne hors ligne) ---------- */
+function compact(v){return E.num(v).toLocaleString('fr-FR')}
+function barChart(items,title){
+  var W=620,H=205,pad=32,base=H-34,top=28;
+  var max=Math.max.apply(null,[1].concat(items.map(function(i){return E.num(i.value)})));
+  var n=Math.max(1,items.length),gap=14,bw=(W-pad*2-gap*(n-1))/n;
+  var o='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="'+esc(title||'Graphique')+'">';
+  o+='<line x1="'+pad+'" y1="'+base+'" x2="'+(W-pad)+'" y2="'+base+'" stroke="var(--line)" stroke-width="1"/>';
+  items.forEach(function(it,i){
+    var v=E.num(it.value),h=Math.max(2,Math.round((base-top)*v/max)),x=pad+i*(bw+gap),y=base-h;
+    o+='<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="4" fill="'+(it.color||'var(--accent)')+'"/>';
+    o+='<text x="'+(x+bw/2)+'" y="'+(y-6)+'" text-anchor="middle" font-size="11" fill="var(--muted)">'+esc(compact(v))+'</text>';
+    o+='<text x="'+(x+bw/2)+'" y="'+(base+17)+'" text-anchor="middle" font-size="11" fill="var(--muted)">'+esc(it.label)+'</text>';
+  });
+  return o+'</svg>';
+}
+function groupedChart(labels,a,b,nameA,nameB){
+  var W=620,H=215,pad=32,base=H-34,top=30;
+  var max=Math.max.apply(null,[1].concat(a.concat(b).map(function(v){return E.num(v)})));
+  var n=Math.max(1,labels.length),group=(W-pad*2)/n,bw=Math.max(5,(group-22)/2);
+  var o='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img">';
+  o+='<line x1="'+pad+'" y1="'+base+'" x2="'+(W-pad)+'" y2="'+base+'" stroke="var(--line)" stroke-width="1"/>';
+  labels.forEach(function(l,i){
+    var gx=pad+i*group;
+    [[a[i],'var(--accent)'],[b[i],'var(--bad)']].forEach(function(s,j){
+      var v=E.num(s[0]),h=Math.max(2,Math.round((base-top)*v/max)),x=gx+6+j*(bw+6),y=base-h;
+      o+='<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="3" fill="'+s[1]+'"/>';
+      if(v>0)o+='<text x="'+(x+bw/2)+'" y="'+(y-5)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+esc(compact(v))+'</text>';
+    });
+    o+='<text x="'+(gx+group/2)+'" y="'+(base+17)+'" text-anchor="middle" font-size="11" fill="var(--muted)">'+esc(l)+'</text>';
+  });
+  o+='<rect x="'+pad+'" y="6" width="10" height="10" rx="2" fill="var(--accent)"/><text x="'+(pad+15)+'" y="15" font-size="11" fill="var(--muted)">'+esc(nameA)+'</text>';
+  o+='<rect x="'+(pad+150)+'" y="6" width="10" height="10" rx="2" fill="var(--bad)"/><text x="'+(pad+165)+'" y="15" font-size="11" fill="var(--muted)">'+esc(nameB)+'</text>';
+  return o+'</svg>';
+}
+function miniQR(url){
+  try{var q=qrcode(0,'L');q.addData(url);q.make();return q.createImgTag(3,2)}catch(e){return '<span class="mu">QR indisponible</span>'}
+}
+function empty(t){return '<div class="empty">'+esc(t)+'</div>'}
+function rules(arr){return '<ul class="rules">'+arr.map(function(x){return '<li>• '+esc(x)+'</li>'}).join('')+'</ul>'}
+
+/* ---------- Schémas CRUD génériques ---------- */
+var SCHEMAS={
+  members:{title:'Membres',sub:'Base membres — profil, annuaire et appartenance',fields:[
+    {k:'prenom',l:'Prénoms',t:'text',req:true},{k:'nom',l:'Nom',t:'text',req:true},
+    {k:'tel',l:'Téléphone',t:'tel'},{k:'email',l:'E-mail',t:'email'},
+    {k:'departement',l:'Département ou groupe',t:'select',opts:function(){return E.DEPARTEMENTS}},
+    {k:'naissance',l:'Date de naissance',t:'date'},{k:'statut',l:'Statut',t:'select',opts:['Actif','Visiteur','Nouveau converti','Inactif']},
+    {k:'notes',l:'Notes',t:'textarea'}],
+    label:function(m){return E.fullName(m)},sub:function(m){return [m.departement,m.tel,m.statut].filter(Boolean).join(' · ')},
+    csv:function(){return [['Prénoms','Nom','Téléphone','E-mail','Département','Naissance','Statut']].concat(E.list('members').map(function(m){return [m.prenom,m.nom,m.tel,m.email,m.departement,m.naissance,m.statut]}))}},
+  departments:{title:'Départements et responsabilités',sub:'Chorale et louange, accueil, intercession, protocole, jeunesse, évangélisation, etc.',fields:[
+    {k:'nom',l:'Nom du département',t:'text',req:true},{k:'responsable',l:'Responsable',t:'text'},
+    {k:'adjoint',l:'Adjoint',t:'text'},{k:'description',l:'Activités et plannings',t:'textarea'}],
+    label:function(d){return d.nom},sub:function(d){return d.responsable?'Resp. '+d.responsable:'Responsable non renseigné'},
+    csv:function(){return [['Département','Responsable','Adjoint','Activités']].concat(E.list('departments').map(function(d){return [d.nom,d.responsable,d.adjoint,d.description]}))}},
+  events:{title:'Cultes et événements',sub:'Calendrier des cultes, réunions, séminaires et conférences',fields:[
+    {k:'titre',l:'Titre',t:'text',req:true},{k:'type',l:'Type',t:'select',opts:function(){return E.TYPES_EVENEMENT}},
+    {k:'date',l:'Date',t:'date',req:true},{k:'heure',l:'Heure',t:'time'},
+    {k:'lieu',l:'Lieu',t:'text'},{k:'description',l:'Détails, lieux et horaires',t:'textarea'}],
+    label:function(e){return e.titre},sub:function(e){return [e.type,E.fmtDate(e.date),e.heure,e.lieu].filter(Boolean).join(' · ')},
+    csv:function(){return [['Titre','Type','Date','Heure','Lieu']].concat(E.list('events').map(function(e){return [e.titre,e.type,e.date,e.heure,e.lieu]}))}},
+  attendance:{title:'Présences',sub:'Historique des présences avec date, heure et événement',fields:[
+    {k:'nom',l:'Nom du membre',t:'text',req:true},{k:'evenement',l:'Événement',t:'text',req:true},
+    {k:'date',l:'Date',t:'date',req:true},{k:'heure',l:'Heure',t:'text'},
+    {k:'methode',l:'Méthode',t:'select',opts:['QR Code','Recherche manuelle','Liste administrateur']}],
+    label:function(a){return a.nom},sub:function(a){return [a.evenement,E.fmtShort(a.date),a.heure,a.methode].filter(Boolean).join(' · ')},
+    csv:function(){return [['Membre','Événement','Date','Heure','Méthode']].concat(E.list('attendance').map(function(a){return [a.nom,a.evenement,a.date,a.heure,a.methode]}))}},
+  expenses:{title:'Dépenses',sub:'Factures, entretien, achats, actions sociales, indemnités et dépenses des départements',fields:[
+    {k:'date',l:'Date',t:'date',req:true},{k:'type',l:'Catégorie',t:'select',opts:function(){return E.TYPES_DEPENSE}},
+    {k:'libelle',l:'Motif',t:'text',req:true},{k:'montant',l:'Montant (FCFA)',t:'number',req:true},
+    {k:'justificatif',l:'Justificatif',t:'text'},{k:'departement',l:'Département',t:'select',opts:function(){return E.DEPARTEMENTS}},
+    {k:'valide',l:'Validée',t:'checkbox'},{k:'note',l:'Note',t:'textarea'}],
+    label:function(x){return x.libelle},sub:function(x){return [E.money(x.montant),x.type,E.fmtShort(x.date),x.valide?'✅ Validée':'⏳ À valider'].filter(Boolean).join(' · ')},
+    csv:function(){return [['Date','Catégorie','Motif','Montant','Justificatif','Validée']].concat(E.list('expenses').map(function(x){return [x.date,x.type,x.libelle,x.montant,x.justificatif,x.valide?'Oui':'Non']}))}},
+  beneficiaries:{title:'Bénéficiaires autorisés',sub:'Coordonnées protégées, modification limitée aux personnes habilitées',fields:[
+    {k:'nom',l:'Nom du bénéficiaire',t:'text',req:true},{k:'destination',l:'Destination',t:'select',opts:function(){return E.DESTINATIONS.map(function(d){return d.nom})}},
+    {k:'titulaire',l:'Titulaire',t:'text'},{k:'numero',l:'Numéro associé',t:'text'},
+    {k:'banque',l:'Banque',t:'text'},{k:'iban',l:'IBAN ou coordonnées bancaires',t:'text'}],
+    label:function(b){return b.nom},sub:function(b){return b.destination+' · '+E.mask(b.numero||b.iban)},
+    csv:function(){return [['Nom','Destination','Titulaire','Numéro','Banque','IBAN']].concat(E.list('beneficiaries').map(function(b){return [b.nom,b.destination,b.titulaire,b.numero,b.banque,b.iban]}))}},
+  projects:{title:'Projets spéciaux',sub:'Collectes affectées à un projet précis',fields:[
+    {k:'nom',l:'Nom du projet',t:'text',req:true},{k:'objectif',l:'Objectif (FCFA)',t:'number'},
+    {k:'description',l:'Description',t:'textarea'},{k:'dateFin',l:'Date de fin',t:'date'}],
+    label:function(p){return p.nom},sub:function(p){return 'Objectif : '+E.money(p.objectif||0)},
+    csv:function(){return [['Projet','Objectif','Description','Fin']].concat(E.list('projects').map(function(p){return [p.nom,p.objectif,p.description,p.dateFin]}))}}
+};
+var PAGE_COLL={depenses:'expenses'};
+function collOf(p){return PAGE_COLL[p]||p}
+
+/* ---------- Modules repris de l'application « Base des données CAM » ---------- */
+Object.assign(SCHEMAS,{
+  families:{title:'Familles',sub:'Foyers et liens familiaux — éviter de dupliquer les personnes dans le registre',fields:[
+    {k:'nom',l:'Nom du foyer',t:'text',req:true},{k:'membres',l:'Membres du foyer',t:'text'},
+    {k:'adresse',l:'Adresse',t:'text'},{k:'telephone',l:'Téléphone',t:'tel'},
+    {k:'notes',l:'Liens / précisions',t:'textarea'}],
+    label:function(x){return x.nom},sub:function(x){return [x.membres+' membre(s)',x.adresse,x.telephone].filter(Boolean).join(' · ')},
+    csv:function(){return [['Foyer','Membres','Adresse','Téléphone']].concat(E.list('families').map(function(x){return [x.nom,x.membres,x.adresse,x.telephone]}))}},
+  preparations:{title:'Préparation du culte',sub:'Informations du culte, Ordre du culte, Équipes et responsables, check-list',fields:[
+    {k:'date',l:'Date',t:'date',req:true},{k:'heure',l:'Heure',t:'time'},
+    {k:'type',l:'Type de culte',t:'select',opts:['Culte du dimanche','Culte de semaine','Veillée / Vigile','Culte spécial']},
+    {k:'theme',l:'Thème',t:'text'},{k:'predicateur',l:'Prédicateur',t:'text'},
+    {k:'texte',l:'Texte biblique',t:'text'},{k:'chants',l:'Chants',t:'textarea'},
+    {k:'ordre',l:'Ordre du culte',t:'textarea'},{k:'equipes',l:'Équipes et responsables',t:'textarea'},
+    {k:'checklist',l:'Check-list',t:'textarea'}],
+    label:function(x){return (x.type||'Culte')+' · '+E.fmtShort(x.date)},
+    sub:function(x){return [x.theme,x.predicateur,x.ordre].filter(Boolean).join(' · ').slice(0,110)},
+    csv:function(){return [['Date','Type','Thème','Prédicateur','Ordre','Équipes','Check-list']].concat(E.list('preparations').map(function(x){return [x.date,x.type,x.theme,x.predicateur,x.ordre,x.equipes,x.checklist]}))}},
+  programmes:{title:'Programmes / feuilles de route',sub:'Média / Technique, Accueil, Protocole, Louange & musique',fields:[
+    {k:'departement',l:'Département',t:'select',opts:function(){return C.DEPARTEMENTS}},
+    {k:'date',l:'Date',t:'date',req:true},{k:'heure',l:'Heure',t:'time'},
+    {k:'lignes',l:'Postes / affectations',t:'textarea'},{k:'note',l:'Notes',t:'textarea'}],
+    label:function(x){return x.departement+' · '+E.fmtShort(x.date)},
+    sub:function(x){return (x.lignes||'').slice(0,90)},
+    csv:function(){return [['Département','Date','Heure','Postes','Notes']].concat(E.list('programmes').map(function(x){return [x.departement,x.date,x.heure,x.lignes,x.note]}))}},
+  reports:{title:'Comptes rendus de culte',sub:'1. Informations → 6. Bilan du service',fields:[
+    {k:'date',l:'Date',t:'date',req:true},
+    {k:'type',l:'Type de culte',t:'select',opts:['Culte du dimanche','Culte de semaine','Veillée / Vigile','Culte spécial']},
+    {k:'departement',l:'Département',t:'select',opts:function(){return C.DEPARTEMENTS}},
+    {k:'responsable',l:'Responsable',t:'text'},{k:'prevu',l:'Effectif prévu',t:'number'},
+    {k:'present',l:'Effectif présent',t:'number'},{k:'sections',l:'Sections (1 → 6)',t:'textarea'},
+    {k:'bilan',l:'6. Bilan du service',t:'textarea'}],
+    label:function(x){return (x.type||'Culte')+' · '+E.fmtShort(x.date)},
+    sub:function(x){return [x.present+' / '+x.prevu+' présents',x.departement].filter(Boolean).join(' · ')},
+    csv:function(){return [['Date','Type','Département','Responsable','Prévu','Présent','Bilan']].concat(E.list('reports').map(function(x){return [x.date,x.type,x.departement,x.responsable,x.prevu,x.present,x.bilan]}))}},
+  budgets:{title:'Budgets',sub:'Budgets par activité ou département',fields:[
+    {k:'annee',l:'Année',t:'number',req:true},{k:'libelle',l:'Libellé / département',t:'text',req:true},
+    {k:'montant',l:'Montant prévu (FCFA)',t:'number',req:true},{k:'note',l:'Note',t:'textarea'}],
+    label:function(x){return x.libelle+' · '+x.annee},sub:function(x){return E.money(x.montant)},
+    csv:function(){return [['Année','Libellé','Montant','Note']].concat(E.list('budgets').map(function(x){return [x.annee,x.libelle,x.montant,x.note]}))}},
+  access_files:{title:'Fichiers des applications',sub:'Applications et fichiers de l’espace CAM',fields:[
+    {k:'nom',l:'Nom',t:'text',req:true},{k:'type',l:'Type',t:'select',opts:['Application','Document','Fichier','Lien']},
+    {k:'url',l:'Chemin / URL',t:'text'},{k:'description',l:'Description',t:'textarea'}],
+    label:function(x){return x.nom},sub:function(x){return [x.type,x.url,x.description].filter(Boolean).join(' · ')},
+    csv:function(){return [['Nom','Type','URL','Description']].concat(E.list('access_files').map(function(x){return [x.nom,x.type,x.url,x.description]}))}},
+  followups:{title:'Journal de suivi',sub:'Suivi des fiches et des nouveaux membres',fields:[
+    {k:'date',l:'Date',t:'date',req:true},{k:'membre',l:'Membre',t:'text',req:true},
+    {k:'action',l:'Action',t:'text',req:true},{k:'responsable',l:'Responsable',t:'text'},
+    {k:'note',l:'Note',t:'textarea'}],
+    label:function(x){return x.membre+' · '+x.action},
+    sub:function(x){return [E.fmtShort(x.date),x.responsable].filter(Boolean).join(' · ')},
+    csv:function(){return [['Date','Membre','Action','Responsable','Note']].concat(E.list('followups').map(function(x){return [x.date,x.membre,x.action,x.responsable,x.note]}))}}
+});
+
+/* Registres simples (Ressources & vie spirituelle) */
+var RESSOURCES=[
+  ['prayers','Demandes de prière'],['testimonies','Témoignages'],['pastoral','Suivi pastoral'],
+  ['media','Médiathèque'],['notifications','Notifications'],['newcomers','Nouveaux convertis'],
+  ['children','Enfants / classes'],['house_groups','Groupes de maison'],['equipment','Matériel'],
+  ['trainings','Formations'],['library','Bibliothèque'],['volunteers','Bénévoles'],
+  ['documents','Documents'],['announcements','Annonces']
+];
+RESSOURCES.forEach(function(x){
+  SCHEMAS[x[0]]={title:x[1],sub:'Registre : '+x[1],fields:[
+    {k:'libelle',l:'Libellé',t:'text',req:true},{k:'date',l:'Date',t:'date'},
+    {k:'note',l:'Note',t:'textarea'}],
+    label:function(o){return o.libelle||o.titre||o.id},
+    sub:function(o){return [o.date,o.note].filter(Boolean).join(' · ')},
+    csv:function(){return [['Libellé','Date','Note']].concat(E.list(x[0]).map(function(o){return [o.libelle,o.date,o.note]}))}};
+});
+
+function fieldHtml(f,v){
+  var id='f_'+f.k,lab='<label for="'+id+'">'+esc(f.l)+(f.req?' *':'')+'</label>',h='';
+  if(f.t==='textarea')h='<textarea id="'+id+'" name="'+f.k+'">'+esc(v)+'</textarea>';
+  else if(f.t==='checkbox')return '<div class="field"><label style="display:flex;align-items:center;gap:10px;color:var(--text);font-size:.95em"><input type="checkbox" id="'+id+'" name="'+f.k+'"'+(v?' checked':'')+'> '+esc(f.l)+'</label></div>';
+  else if(f.t==='select'){
+    var o=typeof f.opts==='function'?f.opts():f.opts||[];
+    h='<select id="'+id+'" name="'+f.k+'"><option value="">— Choisir —</option>'+o.map(function(x){return '<option'+(String(v)===String(x)?' selected':'')+'>'+esc(x)+'</option>'}).join('')+'</select>';
+  } else h='<input type="'+({text:'text',tel:'tel',email:'email',date:'date',time:'time',number:'number'}[f.t]||'text')+'" id="'+id+'" name="'+f.k+'" value="'+esc(v)+'"'+(f.t==='number'?' step="any" min="0"':'')+'>';
+  return '<div class="field">'+lab+h+'</div>';
+}
+function openForm(schema,item,coll){
+  var isNew=!item,d=Object.assign({},item||{}),c=coll||collOf(ui.page);
+  openModal((isNew?'Ajouter · ':'Modifier · ')+schema.title,
+    '<form id="crud-form"><div class="grid g2">'+schema.fields.map(function(f){return fieldHtml(f,d[f.k])}).join('')+'</div>'+
+    '<div class="btn-row"><button class="btn pri" type="submit">💾 Enregistrer</button><button class="btn" type="button" data-close>Annuler</button></div></form>');
+  $('crud-form').onsubmit=function(e){
+    e.preventDefault();var o={};
+    schema.fields.forEach(function(f){
+      if(f.t==='checkbox'){o[f.k]=this.querySelector('[name="'+f.k+'"]').checked;return}
+      var el=this.querySelector('[name="'+f.k+'"]');o[f.k]=f.t==='number'?E.num(el.value):el.value.trim();
+    },this);
+    var miss=schema.fields.filter(function(f){return f.req&&(o[f.k]===''||o[f.k]==null)});
+    if(miss.length){E.toast('Champ requis : '+miss[0].l);return}
+    var remote=A.isBackendMode()&&(c==='members'||c==='events')
+      ?A.saveRecordRemote(c,isNew?'':item.id,o)
+      :Promise.resolve({ok:true,record:o});
+    remote.then(function(result){
+      if(!result.ok){E.toast(result.message||'Enregistrement refusé.');return}
+      if(isNew)E.add(c,Object.assign({},result.record,{id:result.record.id}));
+      else E.update(c,item.id,result.record);
+      E.audit(isNew?'Ajout ':'Modification ',o.libelle||o.nom||o.titre||o.prenom||'',c);
+      closeModal();E.toast('✅ Enregistré');render();
+    });
+  };
+}
+function openModal(t,h){
+  $('modal-root').innerHTML='<div class="modal" id="modal"><div class="box"><h2>'+esc(t)+'</h2><hr>'+h+'</div></div>';
+  $('modal').onclick=function(e){if(e.target.id==='modal'||e.target.closest('[data-close]'))closeModal()};
+}
+function closeModal(){$('modal-root').innerHTML=''}
+function crudHtml(s){
+  var items=E.list(ui.page).slice(),q=E.norm(ui.q);
+  if(q)items=items.filter(function(x){return E.norm(s.label(x)+' '+s.sub(x)).indexOf(q)!==-1});
+  return head(s.title,s.sub)+
+    '<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="add">➕ Ajouter</button>'+
+    '<button class="btn" data-act="csv">⬇ Excel</button><button class="btn" data-act="print">🖨️ PDF</button></div>'+
+    '<div class="card"><input class="search" id="crud-q" placeholder="🔍 Rechercher…" value="'+esc(ui.q)+'"></div>'+
+    '<div class="card"><div class="list">'+(items.length?items.map(function(x){
+      return '<div class="item"><div class="grow"><div class="t">'+esc(s.label(x))+'</div><div class="s">'+esc(s.sub(x))+'</div></div>'+
+        '<div class="acts"><button class="btn sm" data-act="edit" data-id="'+esc(x.id)+'">✏️</button><button class="btn sm danger" data-act="del" data-id="'+esc(x.id)+'">🗑</button></div></div>';
+    }).join(''):empty('Aucune donnée.'))+'</div></div>';
+}
+function bindCrud(){
+  var q=$('crud-q');if(q)q.oninput=function(){ui.q=this.value;var p=this.selectionStart;render();var e=$('crud-q');if(e){e.focus();try{e.setSelectionRange(p,p)}catch(x){}}};
+}
+
+/* ---------- Pages financières ---------- */
+function contributionsRecues(){return E.list('contributions').filter(function(c){return c.statut==='confirmé'||c.statut==='payé'})}
+function totalRecettes(){return contributionsRecues().reduce(function(s,c){return s+E.num(c.montant)},0)}
+function totalFrais(){return E.list('contributions').reduce(function(s,c){return s+E.num(c.frais)},0)}
+function totalDepenses(){return E.list('expenses').filter(function(x){return x.valide}).reduce(function(s,x){return s+E.num(x.montant)},0)}
+function totalNet(){return contributionsRecues().reduce(function(s,c){return s+E.num(c.montantNet||0)},0)}
+
+function pageVueGenerale(){
+  var s=E.state.settings, rec=contributionsRecues();
+  var types=['Offrande','Dîme','Don','Projet spécial'];
+  var colors=['var(--accent)','var(--ok)','var(--info)','var(--warn)'];
+  var cats=types.map(function(t,i){
+    var v=rec.filter(function(c){return c.type===t}).reduce(function(a,c){return a+E.num(c.montant)},0);
+    return {label:t,value:v,color:colors[i]};
+  });
+  // 6 derniers mois : recettes confirmées / dépenses validées
+  var labels=[],a=[],b=[],now=new Date();
+  for(var k=5;k>=0;k--){
+    var d=new Date(now.getFullYear(),now.getMonth()-k,1),key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+    labels.push(d.toLocaleDateString('fr-FR',{month:'short'}));
+    a.push(rec.filter(function(c){return (c.date||'').slice(0,7)===key}).reduce(function(x,c){return x+E.num(c.montant)},0));
+    b.push(E.list('expenses').filter(function(x){return x.valide&&(x.date||'').slice(0,7)===key}).reduce(function(x,c){return x+E.num(c.montant)},0));
+  }
+  var aVide=a.every(function(v){return v===0})&&b.every(function(v){return v===0});
+  return head('Tableau de bord','Solde disponible, recettes, dépenses, frais et indicateurs.')+
+    '<div class="stats">'+
+      '<div class="stat"><b>'+esc(E.money(s.soldeDisponible))+'</b><small>Solde disponible</small></div>'+
+      '<div class="stat ok"><b>'+esc(E.money(totalRecettes()))+'</b><small>Recettes confirmées</small></div>'+
+      '<div class="stat bad"><b>'+esc(E.money(totalDepenses()))+'</b><small>Dépenses validées</small></div>'+
+      '<div class="stat warn"><b>'+esc(E.money(totalFrais()))+'</b><small>Frais de transaction</small></div>'+
+      '<div class="stat info"><b>'+esc(E.money(totalNet()))+'</b><small>Versements réellement reçus</small></div>'+
+    '</div>'+
+    '<div class="grid g2">'+
+      card('📊 Répartition des contributions par catégorie',
+        (rec.length?'<p class="mu small">Contributions confirmées enregistrées.</p>':'<p class="mu small">Aucune contribution confirmée pour le moment.</p>')+
+        barChart(cats,'Répartition des contributions par catégorie'))+
+      card('📷 QR Code permanent E-Offering',
+        '<div class="qrbox" style="min-height:170px;padding:12px">'+miniQR(s.domainePaiement)+'</div>'+
+        '<div class="linkbox">'+esc(s.domainePaiement)+'</div>'+
+        '<button class="btn sm" data-nav2="qr-permanent" style="margin-top:8px">Gérer le QR →</button>')+
+    '</div>'+
+    card('🎛️ Départements CAM — Chorale et louange, Accueil, Intercession, Protocole, Jeunesse, Évangélisation…',
+      '<div class="tiles" style="margin-bottom:12px">'+C.DEPARTEMENTS.map(function(n){
+        var nb=E.list('members').filter(function(m){return m.departement===n}).length;
+        return '<div class="tile"><span class="ico">🎛️</span><b>'+esc(n)+'</b><small>'+nb+' membre(s)</small></div>';
+      }).join('')+'</div>'+
+      E.cssChart(C.DEPARTEMENTS.map(function(n){return {label:n,value:E.list('members').filter(function(m){return m.departement===n}).length}}),'Membres par département — graphique CAM')+
+      '<div class="btn-row"><button class="btn sm" data-nav2="cam-departements">Voir tous les départements →</button>'+
+      '<button class="btn sm" data-nav2="cam-stats">Voir les statistiques CAM →</button></div>')+
+    card('Accès rapide',
+      '<div class="btn-row">'+
+        '<button class="btn" data-nav2="members">👥 Membres</button>'+
+        '<button class="btn" data-nav2="cam-departements">🎛️ Départements</button>'+
+        '<button class="btn" data-nav2="attendance">✅ Présences</button>'+
+        '<button class="btn" data-nav2="preparations">📝 Préparation du culte</button>'+
+        '<button class="btn" data-nav2="retraits">↗️ Retraits</button>'+
+        '<button class="btn" data-nav2="cam-base">🗄️ Base CAM</button>'+
+      '</div>')+
+    card('📊 Contributions par catégorie — graphique CAM',
+      (rec.length?'<p class="mu small">Contributions confirmées enregistrées.</p>':'<p class="mu small">Aucune contribution confirmée pour le moment.</p>')+
+      E.cssChart(cats.map(function(c,i){return {label:c.label,value:c.value,kind:['','ok','info',''][i]}}),''))+
+    card('📈 Recettes et dépenses — 6 derniers mois',
+      (aVide?'<div class="notice">Aucune opération réelle : les barres apparaîtront dès les premières contributions confirmées et dépenses validées.</div>':'')+
+      groupedChart(labels,a,b,'Recettes','Dépenses'))+
+    card('Rapprochement des versements',
+      '<p class="mu">Comparaison recettes / dépenses et rapprochement des versements avec les relevés du prestataire.</p>'+
+      '<div class="row"><span>Solde comptable : <b>'+esc(E.money(totalNet()-totalDepenses()))+'</b></span><span class="spacer"></span><button class="btn sm" data-nav2="rapports">Ouvrir les rapports →</button></div>');
+}
+
+function pageOffrandes(){
+  var C=contributionsRecues().filter(function(c){return c.type!=='Projet spécial'});
+  return head('Offrandes / Dîmes / Dons','Contributions reçues et classées par catégorie.')+
+    '<div class="grid g3">'+E.CATEGORIES.slice(0,3).map(function(c){
+      var t=C.filter(function(x){return (x.type||'')+'s'===c||x.type===c.slice(0,-1)||(c==='Offrandes'&&x.type==='Offrande')||(c==='Dîmes'&&x.type==='Dîme')||(c==='Dons'&&x.type==='Don')}).reduce(function(s,x){return s+E.num(x.montant)},0);
+      return '<div class="stat"><b>'+esc(E.money(t))+'</b><small>'+esc(c)+'</small></div>';
+    }).join('')+'</div>'+
+    card('Contributions reçues et classées par catégorie',
+      table(['Référence','Date et heure','Type','Contributeur','Moyen','Montant','Frais','Montant net','Statut','Réf. prestataire'],
+        C.map(function(c){return [esc(c.reference),esc(E.fmtShort(c.date)+' '+(c.heure||'')),esc(c.type),esc(c.nom||'Anonyme'),esc(c.moyen),esc(E.money(c.montant)),esc(E.money(c.frais||0)),esc(E.money(c.montantNet||0)),'<span class="badge ok">'+esc(c.statut)+'</span>',esc(c.refPrestataire||'—')]})))+
+    notice('Seules les transactions officiellement confirmées sont enregistrées comme recettes.');
+}
+
+function pageProjets(){
+  var P=E.list('projects');
+  var C=E.list('contributions').filter(function(c){return c.type==='Projet spécial'});
+  return head('Projets spéciaux','Collectes affectées à un projet précis.')+
+    '<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="add-project">➕ Nouveau projet</button></div>'+
+    (P.length?table(['Projet','Objectif','Collecté','Description','Fin'],P.map(function(p){
+      var col=C.filter(function(c){return c.projet===p.nom}).reduce(function(s,c){return s+E.num(c.montant)},0);
+      return ['<b>'+esc(p.nom)+'</b>',esc(E.money(p.objectif||0)),esc(E.money(col)),esc(p.description||''),esc(E.fmtShort(p.dateFin))];
+    })):empty('Aucun projet spécial.'))+
+    card('Contributions « Projet spécial »',
+      table(['Référence','Projet','Montant','Statut'],C.map(function(c){return [esc(c.reference),esc(c.projet||'—'),esc(E.money(c.montant)),esc(c.statut)]})));
+}
+
+/* ---------- Retraits et transferts (§11) ---------- */
+function statutBadge(s){
+  var k=s==='exécuté'||s==='approuvé'?'ok':(s==='échoué'||s==='annulé'?'bad':(s==='en attente de validation'?'warn':'info'));
+  return '<span class="badge '+k+'">'+esc(s)+'</span>';
+}
+function pageRetraits(){
+  var s=E.state.settings,W=E.list('withdrawals'),B=E.list('beneficiaries');
+  var h=head('Retraits et transferts','Demandes et transferts vers Wave, Orange Money et comptes bancaires.')+
+    '<div class="tabs">'+
+      [['demandes','📋 Demandes'],['nouveau','➕ Effectuer un retrait'],['beneficiaires','🏦 Bénéficiaires']].map(function(t){
+        return '<button data-rtab="'+t[0]+'" class="'+(ui.retraitTab===t[0]?'on':'')+'">'+t[1]+'</button>';
+      }).join('')+'</div>';
+  if(ui.retraitTab==='demandes'){
+    return h+card('Demandes de retrait',
+      table(['Référence','Date','Destination','Bénéficiaire','Montant','Frais','Montant net','Motif','Statut','Approbateur','Référence / justificatif','Actions'],
+        W.map(function(w){
+          return [esc(w.reference),esc(E.fmtShort(w.date)),esc(w.destination),esc(w.beneficiaireNom||'—'),esc(E.money(w.montant)),esc(E.money(w.frais||0)),esc(E.money(w.montantNet||0)),esc(w.motif),statutBadge(w.statut),esc(w.approbateur||'—'),esc(w.refTransfert||w.justificatif||'—'),
+            '<button class="btn sm" data-wact="approve" data-id="'+esc(w.id)+'">Approuver</button> <button class="btn sm" data-wact="execute" data-id="'+esc(w.id)+'">Exécuter</button> <button class="btn sm danger" data-wact="fail" data-id="'+esc(w.id)+'">Échec</button>'];
+        })));
+  }
+  if(ui.retraitTab==='nouveau'){
+    return h+card('Effectuer un retrait',
+      '<hr><form id="w-form"><div class="grid g2">'+
+        '<div class="field"><label>Solde disponible et devise (FCFA)</label><input value="'+esc(E.money(s.soldeDisponible))+'" disabled></div>'+
+        '<div class="field"><label>Destination</label><select name="destination">'+E.DESTINATIONS.map(function(d){return '<option>'+esc(d.nom)+'</option>'}).join('')+'</select></div>'+
+        '<div class="field"><label>Montant à transférer (FCFA)</label><input type="number" name="montant" min="0" step="any" required></div>'+
+        '<div class="field"><label>Bénéficiaire enregistré (coordonnées masquées partiellement)</label><select name="beneficiaireId">'+B.map(function(b){return '<option value="'+esc(b.id)+'">'+esc(b.nom)+' · '+esc(E.mask(b.numero||b.iban))+'</option>'}).join('')+'</select><div class="hint">Sélectionner un compte déjà enregistré et autorisé, ou demander l’ajout d’un nouveau bénéficiaire.</div></div>'+
+        '<div class="field"><label>Motif</label><select name="motif">'+E.MOTIFS_RETRAIT.map(function(m){return '<option>'+esc(m)+'</option>'}).join('')+'</select></div>'+
+        '<div class="field"><label>Frais éventuels (FCFA)</label><input type="number" name="frais" min="0" step="any" value="0"></div>'+
+        '<div class="field"><label>Montant net reçu (connu avant validation)</label><input id="w-net" disabled></div>'+
+      '</div>'+
+      '<div class="recap" id="w-recap">Récapitulatif de confirmation : renseignez le montant.</div>'+
+      '<div class="btn-row"><button class="btn pri" type="submit">Soumettre la demande</button></div></form>');
+  }
+  if(ui.retraitTab==='beneficiaires'){
+    return h+card('Bénéficiaires autorisés',
+      table(['Nom','Destination','Titulaire','Numéro (masqué)','Banque','IBAN (masqué)','Actions'],
+        B.map(function(b){return [esc(b.nom),esc(b.destination),esc(b.titulaire||'—'),esc(E.mask(b.numero)),esc(b.banque||'—'),esc(E.mask(b.iban)),'<button class="btn sm" data-edit-ben="'+esc(b.id)+'">✏️</button>']}))+
+      '<div class="btn-row"><button class="btn pri" data-add-ben="1">➕ Demander l’ajout d’un nouveau bénéficiaire</button></div>');
+  }
+  return h;
+}
+function pageDepenses(){
+  var X=E.list('expenses');
+  return head('Dépenses','Enregistrement, justificatifs et validation des dépenses.')+
+    '<div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="add">➕ Enregistrer une dépense</button><button class="btn" data-act="csv">⬇ Excel</button><button class="btn" data-act="print">🖨️ PDF</button></div>'+
+    card('Dépenses — factures, entretien, achats, actions sociales, indemnités et dépenses des départements',
+      table(['Date','Catégorie','Motif','Montant','Justificatif','Département','Validation','Actions'],
+        X.map(function(x){return [esc(E.fmtShort(x.date)),esc(x.type),esc(x.libelle),esc(E.money(x.montant)),esc(x.justificatif||'—'),esc(x.departement||'—'),x.valide?'<span class="badge ok">Validée</span>':'<span class="badge warn">À valider</span>',
+          '<button class="btn sm" data-valide="'+esc(x.id)+'">'+(x.valide?'Annuler':'Valider')+'</button>']})))+
+    card('Rapports','<p class="mu">Rapports journaliers, hebdomadaires, mensuels et annuels — voir « Rapports et rapprochement ».</p><button class="btn sm" data-nav2="rapports">Ouvrir les rapports →</button>');
+}
+
+function pageTransactions(){
+  var C=E.list('contributions'),W=E.list('withdrawals');
+  function parts(o){
+    var date=o.dateExecution||o.date||o.createdAt||'';
+    var heure=o.heure||o.time||'';
+    if(!heure&&String(date).length>10)heure=E.fmtTime(date);
+    if(!heure&&(o.dateExecution||o.createdAt))heure=E.fmtTime(o.dateExecution||o.createdAt);
+    return [E.fmtShort(date)||'—',heure||'—'];
+  }
+  function net(o){return o.montantNet==null?E.num(o.montant)-E.num(o.frais):E.num(o.montantNet)}
+  var rows=C.map(function(c){
+    var dt=parts(c);
+    return ['Entrant',esc(c.nom||c.contributeur||'Anonyme'),esc(c.reference||'—'),esc(dt[0]),esc(dt[1]),
+      esc(c.type||'—'),esc(c.moyen||c.moyenPaiement||'—'),esc(E.money(c.montant)),esc(E.money(c.frais||0)),
+      esc(E.money(net(c))),esc(c.statut||'—'),esc(c.refPrestataire||c.referencePrestataire||'—')];
+  });
+  rows=rows.concat(W.map(function(w){
+    var dt=parts(w);
+    return ['Sortant',esc(w.beneficiaireNom||'—'),esc(w.reference||'—'),esc(dt[0]),esc(dt[1]),
+      'Retrait / transfert',esc(w.destination||'—'),esc(E.money(w.montant)),esc(E.money(w.frais||0)),
+      esc(E.money(net(w))),esc(w.statut||'—'),esc(w.refTransfert||'—')];
+  }));
+  return head('Transactions','Historique détaillé des contributions et des transferts.')+
+    '<div class="row" style="margin-bottom:12px"><button class="btn" data-act="csv-tx">⬇ Excel</button><button class="btn" data-act="print">🖨️ PDF</button></div>'+
+    card('Détail de chaque opération',
+      table(['Sens','Contributeur / bénéficiaire','Référence','Date','Heure','Type','Moyen de paiement / destination','Montant','Frais','Montant net','Statut','Réf. prestataire'],rows));
+}
+
+function periodKey(d,p){
+  var x=new Date(d);
+  if(p==='Journalier')return d;
+  if(p==='Hebdomadaire'){var t=new Date(x);t.setDate(x.getDate()-((x.getDay()+6)%7));return t.toISOString().slice(0,10)+' (semaine)'}
+  if(p==='Mensuel')return d.slice(0,7);
+  return d.slice(0,4);
+}
+function pageRapports(){
+  var C=contributionsRecues(),X=E.list('expenses').filter(function(x){return x.valide});
+  var by={};
+  C.forEach(function(c){var k=periodKey(c.date||E.today(),ui.rapport);by[k]=by[k]||{recettes:0,depenses:0,frais:0};by[k].recettes+=E.num(c.montant);by[k].frais+=E.num(c.frais||0)});
+  X.forEach(function(x){var k=periodKey(x.date||E.today(),ui.rapport);by[k]=by[k]||{recettes:0,depenses:0,frais:0};by[k].depenses+=E.num(x.montant)});
+  var keys=Object.keys(by).sort();
+  return head('Rapports et rapprochement','Bilans, export PDF/Excel et comparaison avec les relevés.')+
+    card('Rapports journaliers, hebdomadaires, mensuels et annuels',
+      '<div class="tabs">'+E.RAPPORTS.map(function(r){return '<button data-rapport="'+esc(r)+'" class="'+(ui.rapport===r?'on':'')+'">'+esc(r)+'</button>'}).join('')+'</div>'+
+      (keys.length
+        ? groupedChart(keys.slice(-8),keys.slice(-8).map(function(k){return by[k].recettes}),keys.slice(-8).map(function(k){return by[k].depenses}),'Recettes','Dépenses')
+        : '<div class="notice">Aucune opération enregistrée pour cette période.</div>')+
+      table(['Période','Recettes','Dépenses','Frais','Solde'],keys.map(function(k){var v=by[k];return ['<b>'+esc(k)+'</b>',esc(E.money(v.recettes)),esc(E.money(v.depenses)),esc(E.money(v.frais)),esc(E.money(v.recettes-v.depenses-v.frais))]})))+
+    '<div class="btn-row"><button class="btn" data-act="csv-rapport">⬇ Export Excel</button><button class="btn" data-act="print">🖨️ Export PDF</button></div>'+
+    card('Bilan par période — graphique CAM',
+      keys.length
+        ? E.cssChart(keys.slice(-8).map(function(k){return {label:k,value:by[k].recettes,kind:'ok'}}),'Recettes par période')
+        : '<div class="notice">Aucune recette enregistrée pour cette période.</div>')+
+    card('Comparaison recettes / dépenses',
+      '<div class="row"><span>Recettes confirmées : <b>'+esc(E.money(totalRecettes()))+'</b></span><span>Dépenses validées : <b>'+esc(E.money(totalDepenses()))+'</b></span></div>')+
+    card('Journal d’audit','<p class="mu">Conserver l’auteur, la date et le motif de chaque correction.</p><button class="btn sm" data-nav2="audit">Ouvrir le journal →</button>');
+}
+
+/* ---------- Pages de configuration ---------- */
+function pageQrPermanent(){
+  var s=E.state.settings,url=s.domainePaiement;
+  var attendanceUrl=s.attendanceUrl||'';
+  if(!attendanceUrl&&/^https?:$/.test(location.protocol)){
+    attendanceUrl=new URL('presence.html',location.href).href;
+  }
+  var qr='';try{var q=qrcode(0,'L');q.addData(url);q.make();qr=q.createImgTag(4,2)}catch(e){qr='<span class="mu">QR indisponible</span>'}
+  var attendanceQr='';
+  if(attendanceUrl){
+    try{var aq=qrcode(0,'L');aq.addData(attendanceUrl);aq.make();attendanceQr=aq.createImgTag(4,2)}catch(e){attendanceQr='<span class="mu">QR indisponible</span>'}
+  }
+  return head('QR Code permanent (E-Offering)','Le QR Code affiché dans l’église ouvre une page web indépendante.')+
+    card('Adresse permanente',
+      '<div class="field"><label>Adresse web permanente</label><input id="qr-url" value="'+esc(url)+'"></div>'+
+      '<div class="btn-row"><button class="btn pri" id="qr-gen">🔳 Générer le QR Code</button></div>'+
+      '<div class="qrbox" id="qr-box">'+qr+'</div><div class="linkbox" id="qr-link">'+esc(url)+'</div>')+
+    card('QR Code de présence — essai local',
+      '<p class="mu">Un QR permanent ouvre le formulaire; les visiteurs choisissent ensuite leur événement et indiquent s’ils sont membres ou invités.</p>'+
+      '<div class="field"><label for="attendance-qr-url">Adresse de la page de présence</label>'+
+        '<input id="attendance-qr-url" type="url" value="'+esc(attendanceUrl)+'" placeholder="Ouvrez le tableau de bord avec Live Server pour remplir cette adresse"></div>'+
+      '<div class="btn-row"><button class="btn pri" id="attendance-qr-gen" type="button">🔳 Générer le QR de présence</button>'+
+        '<a class="btn" href="presence.html" target="_blank" rel="noopener">Ouvrir le formulaire d’essai</a></div>'+
+      '<div class="qrbox" id="attendance-qr-box">'+(attendanceQr||'<span class="mu">Lancez le tableau de bord avec Live Server pour générer un QR scannable.</span>')+'</div>'+
+      '<div class="linkbox" id="attendance-qr-link">'+esc(attendanceUrl||'Adresse disponible après ouverture avec Live Server')+'</div>'+
+      '<div class="notice">Mode local : l’essai enregistre les données dans le navigateur courant. Les téléphones et ordinateurs différents ne sont pas encore synchronisés.</div>');
+}
+function pageConfiguration(){
+  var s=E.state.settings;
+  return head('Configuration','Nom de l’église, paiement, backend et seuils.')+
+    card('Éléments à renseigner',
+      '<div class="grid g2">'+
+      '<div class="field"><label>Nom officiel de l’église</label><input id="cf-church" value="'+esc(s.church)+'"></div>'+
+      '<div class="field"><label>Domaine web de paiement</label><input id="cf-domaine" value="'+esc(s.domainePaiement)+'"></div>'+
+      '<div class="field"><label>Compte marchand</label><input id="cf-marchand" value="'+esc(s.compteMarchand)+'"></div>'+
+      '<div class="field"><label>Personne morale bénéficiaire</label><input id="cf-benef" value="'+esc(s.beneficiaire)+'"></div>'+
+      '<div class="field"><label>Prestataire retenu</label><input id="cf-prest" value="'+esc(s.prestataire)+'"></div>'+
+      '<div class="field"><label>Adresse du backend / API</label><input id="cf-api" value="'+esc(s.apiBase||'')+'" placeholder="http://localhost:3000 (vide = mode local)"></div>'+
+      '<div class="field"><label>Seuil de double validation (FCFA)</label><input type="number" id="cf-seuil" value="'+esc(s.seuilDoubleValidation)+'"></div>'+
+      '</div><div class="btn-row"><button class="btn pri" id="cf-save">💾 Enregistrer</button></div>');
+}
+function pageAudit(){
+  return head('Journal d’audit','Auteur, date et motif de chaque correction.')+
+    '<div class="row" style="margin-bottom:12px"><button class="btn" data-act="csv-audit">⬇ Excel</button><button class="btn" data-act="print">🖨️ PDF</button></div>'+
+    card('Historique',table(['Date','Auteur','Action','Motif','Détail'],
+      E.list('audit').map(function(l){return [esc(E.fmtShort(l.at)+' '+E.fmtTime(l.at)),esc(l.auteur),esc(l.action),esc(l.motif),esc(l.detail||'')]})));
+}
+function pageRessources(){
+  var items=[
+    ['prayers','🙏','Demandes de prière'],['testimonies','💬','Témoignages'],['pastoral','🕊️','Suivi pastoral'],
+    ['media','🎬','Médiathèque'],['notifications','🔔','Notifications'],['newcomers','🌱','Nouveaux convertis'],
+    ['children','🧒','Enfants / classes'],['house_groups','🏠','Groupes de maison'],['equipment','🎚️','Matériel'],
+    ['trainings','🎓','Formations'],['library','📚','Bibliothèque'],['volunteers','🤝','Bénévoles'],
+    ['documents','🗂️','Documents'],['announcements','📢','Annonces']
+  ];
+  return head('Ressources & vie spirituelle','Accéder aux registres et les alimenter.')+
+    card('Registres',
+      '<div class="tiles">'+items.map(function(x){
+        return '<button class="tile" data-nav2="'+x[0]+'"><span class="ico">'+x[1]+'</span>'+
+          '<b>'+esc(x[2])+'</b><small>'+E.list(x[0]).length+' enregistrement(s)</small></button>';
+      }).join('')+'</div>');
+}
+/* ============================================================
+   MODULES CAM — reproduction de « Base de données CAM »
+   ============================================================ */
+function camCount(key){
+  var o={};E.list('members').forEach(function(m){var k=m[key]||'—';o[k]=(o[k]||0)+1});
+  return Object.keys(o).sort().map(function(k){return {label:k,value:o[k]}});
+}
+function pageStatsCAM(){
+  var M=E.list('members'),now=new Date();
+  var months={};
+  for(var k=5;k>=0;k--){var d=new Date(now.getFullYear(),now.getMonth()-k,1);months[d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')]=0}
+  M.forEach(function(m){var key=(m.dateIntegration||'').slice(0,7);if(key in months)months[key]++});
+  var arrivees=Object.keys(months).map(function(k){return {label:k,value:months[k]}});
+  var ages={'Moins de 18 ans':0,'18 – 30 ans':0,'31 – 45 ans':0,'46 – 60 ans':0,'Plus de 60 ans':0};
+  M.forEach(function(m){
+    if(!m.naissance)return;var y=parseInt(m.naissance.slice(0,4),10);if(isNaN(y))return;
+    var a=now.getFullYear()-y;
+    if(a<18)ages['Moins de 18 ans']++;else if(a<=30)ages['18 – 30 ans']++;else if(a<=45)ages['31 – 45 ans']++;else if(a<=60)ages['46 – 60 ans']++;else ages['Plus de 60 ans']++;
+  });
+  var ageItems=Object.keys(ages).map(function(k){return {label:k,value:ages[k]}});
+  var depItems=C.DEPARTEMENTS.map(function(n){return {label:n,value:M.filter(function(m){return m.departement===n}).length}});
+  return head('Statistiques CAM','Toutes les statistiques de l’application « Base de données CAM », reproduites en graphiques.')+
+    '<div class="grid g2">'+
+      card('Arrivées sur 6 mois',E.cssChart(arrivees,'Nouveaux membres par mois'))+
+      card('Statuts',E.cssChart(camCount('statut'),'Répartition par statut'))+
+      card('Provenance',E.cssChart(camCount('provenance'),'Origine des membres'))+
+      card('Départements',E.cssChart(depItems,'Chorale et louange, Accueil, Intercession, Protocole, Jeunesse, Évangélisation…'))+
+      card('Tranches d’âge',E.cssChart(ageItems,'Répartition par âge'))+
+      card('Charge par responsable',E.cssChart(camCount('responsable'),'Membres suivis par responsable'))+
+    '</div>';
+}
+function pageDepartementsCAM(){
+  var M=E.list('members');
+  var items=C.DEPARTEMENTS.map(function(n){return {label:n,value:M.filter(function(m){return m.departement===n}).length}});
+  var programmes=E.list('programmes');
+  var preparations=E.list('preparations');
+  return head('Départements CAM','Chorale et louange, Louange & musique, Accueil, Intercession, Protocole, Jeunesse, Évangélisation, etc.')+
+    card('🎛️ Tous les départements CAM',
+      '<div class="tiles">'+C.DEPARTEMENTS.map(function(n){
+        var nb=M.filter(function(m){return m.departement===n}).length;
+        return '<div class="tile"><span class="ico">🎛️</span><b>'+esc(n)+'</b><small>'+nb+' membre(s)</small></div>';
+      }).join('')+'</div>')+
+    card('📊 Membres par département',E.cssChart(items,'Graphique des départements CAM'))+
+    card('🎚️ Feuilles de route (Programmes)',
+      (programmes.length?table(['Date','Département','Postes / affectations'],programmes.map(function(p){return [esc(E.fmtShort(p.date)),esc(p.departement||'—'),esc(p.lignes||'—')]})):empty('Aucun programme enregistré.')))+
+    card('📝 Ordre du culte',
+      (preparations.length?table(['Date','Type','Ordre du culte','Équipes'],preparations.map(function(p){return [esc(E.fmtShort(p.date)),esc(p.type||'—'),esc(p.ordre||'—'),esc(p.equipes||'—')]})):empty('Aucun ordre de culte enregistré.')))+
+    card('✅ Check-list de préparation',
+      (preparations.some(function(p){return p.checklist})?rules(preparations.filter(function(p){return p.checklist}).map(function(p){return E.fmtShort(p.date)+' · '+p.checklist})):empty('Aucune check-list enregistrée.')));
+}
+function pageBaseCAM(){
+  var tabs=[['fiche','Nouvelle fiche'],['suivi','Journal de suivi'],['doublons','Doublons'],['qualite','Qualité des données'],['reglages','Réglages'],['sauvegarde','Sauvegarde et échange']];
+  var h=head('Base de données CAM','Nouvelle fiche, Journal de suivi, Doublons, Qualité des données, Réglages, Sauvegarde et échange.')+
+    '<div class="tabs">'+tabs.map(function(t){return '<button data-camtab="'+t[0]+'" class="'+(ui.camTab===t[0]?'on':'')+'">'+esc(t[1])+'</button>'}).join('')+'</div>';
+  var M=E.list('members');
+  if(ui.camTab==='fiche'){
+    h+=card('Nouvelle fiche','<p class="mu">Créer une fiche membre dans le registre CAM.</p>'+
+      '<div class="btn-row"><button class="btn pri" data-camadd="members">➕ Inscrire un membre</button></div>'+
+      '<div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>Membre</th><th>Département</th><th>Statut</th><th>Provenance</th></tr></thead><tbody>'+
+      M.map(function(m){return '<tr><td>'+esc(E.fullName(m))+'</td><td>'+esc(m.departement||'—')+'</td><td>'+esc(m.statut||'—')+'</td><td>'+esc(m.provenance||'—')+'</td></tr>'}).join('')+'</tbody></table></div>');
+  }else if(ui.camTab==='suivi'){
+    h+=card('Journal de suivi','<div class="row" style="margin-bottom:10px"><button class="btn pri" data-camadd="followups">➕ Ajouter un suivi</button></div>'+
+      table(['Date','Membre','Action','Responsable'],E.list('followups').map(function(x){return [esc(E.fmtShort(x.date)),esc(x.membre),esc(x.action),esc(x.responsable||'—')]})));
+  }else if(ui.camTab==='doublons'){
+    var seen={},dups=[];
+    M.forEach(function(m){var k=E.norm(E.fullName(m));if(!k)return;if(seen[k])dups.push([seen[k],m]);else seen[k]=m});
+    h+=card('Doublons',dups.length?table(['Fiche 1','Fiche 2'],dups.map(function(p){return [esc(E.fullName(p[0])),esc(E.fullName(p[1]))]})):'<div class="notice ok">✅ Aucun doublon détecté dans le registre.</div>');
+  }else if(ui.camTab==='qualite'){
+    var champs=[['Nom',function(m){return m.nom}],['Prénoms',function(m){return m.prenom}],['Téléphone',function(m){return m.tel}],['E-mail',function(m){return m.email}],['Département',function(m){return m.departement}],['Naissance',function(m){return m.naissance}],['Provenance',function(m){return m.provenance}],['Responsable',function(m){return m.responsable}]];
+    var qual=champs.map(function(c){return {label:c[0],value:M.filter(function(m){return c[1](m)}).length,kind:'ok'}});
+    h+=card('Qualité des données','<p class="mu small">Nombre de fiches renseignées par champ (sur '+M.length+' fiches).</p>'+E.cssChart(qual,'Complétude des fiches'));
+  }else if(ui.camTab==='reglages'){
+    var s=E.state.settings;
+    h+=card('Réglages','<div class="grid g2">'+
+      '<div class="field"><label>Nom de l’église</label><input id="rg-church" value="'+esc(s.church)+'"></div>'+
+      '<div class="field"><label>Sigle</label><input id="rg-short" value="'+esc(s.short)+'"></div>'+
+      '<div class="field"><label>Devise</label><input id="rg-devise" value="'+esc(s.devise)+'"></div>'+
+      '<div class="field"><label>Domaine de paiement</label><input id="rg-domaine" value="'+esc(s.domainePaiement)+'"></div>'+
+      '</div><div class="btn-row"><button class="btn pri" id="rg-save">💾 Enregistrer</button></div>');
+  }else{
+    h+=card('Sauvegarde et échange',
+      '<p class="mu">Exporter ou restaurer toutes les données CAM au format JSON.</p>'+
+      '<div class="btn-row"><button class="btn pri" id="cam-export">⬇ Sauvegarde JSON</button><button class="btn" id="cam-csv">⬇ Membres CSV</button></div>'+
+      '<hr><div class="field"><label>Restaurer une sauvegarde</label><input type="file" id="cam-file" accept=".json,application/json"></div>'+
+      '<div class="btn-row"><button class="btn" id="cam-import">📥 Importer</button></div>'+
+      '<p class="mu small" id="cam-msg" style="margin-top:10px"></p>');
+  }
+  return h;
+}
+function pageAccesCAM(){
+  var U=E.list('users');
+  var pendingRequests=E.list('membership_requests').filter(function(request){return request.statut==='en attente'});
+  return head('Gérer les accès','Comptes, Fichiers des applications, rôles et droits de l’espace CAM.')+
+    (A.isAdmin()?card('Demandes d’inscription de membres',
+      '<p class="mu small">Une demande approuvée crée une fiche membre, sans compte de connexion.</p>'+
+      table(['Nom','Prénoms','Téléphone','E-mail','Adresse','Date','Actions'],pendingRequests.map(function(request){
+        return [
+          esc(request.nom),esc(request.prenom),esc(request.tel),esc(request.email||'—'),esc(request.adresse||'—'),
+          esc(E.fmtShort(request.submittedAt)),
+          '<button class="btn sm ok" data-membership-action="approve" data-id="'+esc(request.id)+'">Approuver</button> '+
+          '<button class="btn sm danger" data-membership-action="reject" data-id="'+esc(request.id)+'">Refuser</button>'
+        ];
+      }))) : '')+
+    (A.isAdmin()?card('Créer un compte — inactif jusqu’à activation',
+      '<form id="user-add-form"><div class="grid g2">'+
+      '<div class="field"><label for="user-identifiant">Identifiant *</label><input id="user-identifiant" required autocomplete="off"></div>'+
+      '<div class="field"><label for="user-nom">Nom complet *</label><input id="user-nom" required></div>'+
+      '<div class="field"><label for="user-email">E-mail</label><input id="user-email" type="email"></div>'+
+      '<div class="field"><label for="user-role">Profil *</label><select id="user-role" required>'+
+        E.ROLES.filter(function(r){return r.id!=='admin_general'&&r.id!=='membre'}).map(function(r){return '<option value="'+esc(r.id)+'">'+esc(r.label)+'</option>'}).join('')+
+      '</select></div>'+
+      '<div class="field"><label for="user-password">Mot de passe initial (12 caractères minimum) *</label><input id="user-password" type="password" minlength="12" required autocomplete="new-password"></div>'+
+      '</div><div class="btn-row"><button class="btn pri" type="submit">➕ Créer le compte inactif</button></div></form>'):'')+
+    card('Comptes',table(['Identifiant','Nom','Rôle','Statut','Activation'],U.map(function(u){
+      var isSelf=A.current()&&u.id===A.current().id;
+      var toggle=A.isAdmin()&&!isSelf?'<button class="btn sm '+(u.statut==='actif'?'danger':'ok')+'" data-user-toggle="'+esc(u.id)+'" data-status="'+(u.statut==='actif'?'inactif':'actif')+'">'+(u.statut==='actif'?'Désactiver':'Activer')+'</button>':'—';
+      return [esc(u.identifiant||'—'),esc(u.nom||'—'),esc(A.roleLabel(u.role)),u.statut==='actif'?'<span class="badge ok">Actif</span>':'<span class="badge bad">Inactif</span>',toggle];
+    })))+
+    card('Fichiers des applications',
+      '<div class="row" style="margin-bottom:10px"><button class="btn pri" data-camadd="access_files">➕ Ajouter un fichier</button></div>'+
+      table(['Nom','Type','Description'],E.list('access_files').map(function(x){return [esc(x.nom),esc(x.type||'—'),esc(x.description||'')]})));
+}
+
+function registeredForAttendance(){
+  return E.list('registrations').filter(function(r){
+    return !ui.attendanceEvent||r.eventId===ui.attendanceEvent;
+  }).slice().sort(function(a,b){
+    return (a.eventName||'').localeCompare(b.eventName||'')||(a.memberName||'').localeCompare(b.memberName||'');
+  });
+}
+function pageAttendance(){
+  var registrations=registeredForAttendance();
+  var events=E.list('events');
+  var present=registrations.filter(function(r){return !!r.present}).length;
+  return head('Liste des présences','Seuls les membres inscrits aux événements apparaissent ici. Marquez leur présence à leur arrivée.')+
+    '<div class="row attendance-toolbar">'+
+      '<div class="field"><label for="attendance-event">Événement</label><select id="attendance-event">'+
+        '<option value="">Tous les événements</option>'+
+        events.map(function(ev){return '<option value="'+esc(ev.id)+'"'+(ui.attendanceEvent===ev.id?' selected':'')+'>'+esc(ev.titre)+' · '+esc(E.fmtShort(ev.date))+'</option>'}).join('')+
+      '</select></div>'+
+      '<button class="btn" type="button" id="attendance-csv">⬇ Exporter CSV</button>'+
+      '<button class="btn pri" type="button" id="attendance-print">🖨️ Imprimer / PDF</button>'+
+    '</div>'+
+    '<div class="stats">'+
+      '<div class="stat"><b>'+registrations.length+'</b><small>Inscrits</small></div>'+
+      '<div class="stat ok"><b>'+present+'</b><small>Présents</small></div>'+
+      '<div class="stat warn"><b>'+Math.max(0,registrations.length-present)+'</b><small>En attente</small></div>'+
+    '</div>'+
+    '<div class="card attendance-print-area"><h2>Participants inscrits</h2><hr>'+
+      (registrations.length?table(['Nom','Profil','Téléphone','E-mail','Adresse','Événement','Date d’inscription','Statut','Date / heure de présence','Action'],registrations.map(function(r){
+        return [
+          esc(r.memberName||'—'),
+          esc(r.category||'Membre'),
+          esc(r.telephone||'—'),
+          esc(r.email||'—'),
+          esc(r.adresse||'—'),
+          esc(r.eventName||'—'),
+          esc(E.fmtShort(r.date)),
+          r.present?'<span class="badge ok">Présent</span>':'<span class="badge warn">À pointer</span>',
+          esc(r.presentAt?new Date(r.presentAt).toLocaleString('fr-FR'):'—'),
+          (r.category==='Invité(e)'||(r.present&&!r.registeredAt)?'—':'<button class="btn sm '+(r.present?'':'ok')+'" type="button" data-mark-presence="'+esc(r.id)+'">'+(r.present?'Annuler':'Marquer présent')+'</button>')
+        ];
+      })):empty('Aucun membre inscrit pour cet événement.'))+
+    '</div>';
+}
+
+/* ---------- Rendu ---------- */
+function render(){
+  // Non connecté : on garde le pavé « 🔒 Accès réservé » et on affiche le menu
+  if(!logged){try{renderNav()}catch(e){}return}
+  if(!A.isActive()){logged=false;showLogin();return}
+  if(!A.can(ui.page)){
+    ui.page=A.homePage();
+    if(!A.can(ui.page))ui.page='access-denied';
+  }
+  var currentNav=NAV.find(function(x){return x.id===ui.page});
+  $('top-title').textContent=currentNav?currentNav.label:(SCHEMAS[collOf(ui.page)]?SCHEMAS[collOf(ui.page)].title:ui.page);
+  renderNav();
+  var h;
+  switch(ui.page){
+    case 'access-denied':h=card('Accès limité','<p class="mu">Ce compte n’a pas de profil autorisé pour le tableau de bord. Contactez l’administrateur.</p>');break;
+    case 'board':h=pageVueGenerale();break;
+    case 'offrandes':h=pageOffrandes();break;
+    case 'projets':h=pageProjets();break;
+    case 'retraits':h=pageRetraits();break;
+    case 'depenses':h=pageDepenses();break;
+    case 'transactions':h=pageTransactions();break;
+    case 'rapports':h=pageRapports();break;
+    case 'qr-permanent':h=pageQrPermanent();break;
+    case 'config':h=pageConfiguration();break;
+    case 'audit':h=pageAudit();break;
+    case 'ressources':h=pageRessources();break;
+    case 'cam-stats':h=pageStatsCAM();break;
+    case 'cam-departements':h=pageDepartementsCAM();break;
+    case 'cam-base':h=pageBaseCAM();break;
+    case 'cam-acces':h=pageAccesCAM();break;
+    case 'attendance':h=pageAttendance();break;
+    default:h=SCHEMAS[collOf(ui.page)]?crudHtml(SCHEMAS[collOf(ui.page)]):empty('Module inconnu.');
+  }
+  $('page').innerHTML=h;
+  $('brand-logo').textContent=E.state.settings.short.slice(0,2);
+  $('brand-name').textContent=E.state.settings.short;
+  $('top-sub').textContent=E.state.settings.church;
+  var me=A.current();
+  $('who').textContent=me?(me.nom+' · '+A.roleLabel(me.role)):'—';
+  bindCrud();bindPage();
+}
+window.addEventListener('storage',function(e){
+  if(e.key===E.KEY)location.reload();
+});
+function bindPage(){
+  var userForm=$('user-add-form');
+  if(userForm)userForm.onsubmit=function(e){
+    e.preventDefault();
+    var data={
+      identifiant:$('user-identifiant').value,
+      nom:$('user-nom').value,
+      email:$('user-email').value,
+      role:$('user-role').value,
+      password:$('user-password').value
+    };
+    var create=A.isBackendMode()?A.createUserRemote(data):Promise.resolve(A.createUser(data));
+    create.then(function(result){
+      E.toast(result.message);
+      if(result.ok)render();
+    });
+  };
+  var ae=$('attendance-event');
+  if(ae)ae.onchange=function(){ui.attendanceEvent=this.value;render()};
+  var ac=$('attendance-csv');
+  if(ac)ac.onclick=function(){
+    var rows=[['Nom','Profil','Téléphone','E-mail','Adresse','Événement','Date d’inscription','Présence','Date / heure de présence']];
+    registeredForAttendance().forEach(function(r){
+      rows.push([r.memberName||'',r.category||'Membre',r.telephone||'',r.email||'',r.adresse||'',r.eventName||'',r.date||'',r.present?'Présent':'À pointer',
+        r.presentAt?new Date(r.presentAt).toLocaleString('fr-FR'):'']);
+    });
+    E.csv(rows,'liste-presences-'+E.today()+'.csv');
+  };
+  var ap=$('attendance-print');
+  if(ap)ap.onclick=function(){window.print()};
+  document.querySelectorAll('[data-mark-presence]').forEach(function(b){b.onclick=function(){
+    var r=E.find('registrations',b.dataset.markPresence);if(!r)return;
+    var present=!r.present;
+    var api=A.isBackendMode()
+      ?fetch(location.origin+'/api/admin/registrations/'+encodeURIComponent(r.id)+'/attendance',{
+        method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({present:present})
+      }).then(function(response){return response.json().then(function(data){if(!response.ok)throw new Error(data.message||'Pointage refusé.');return data})})
+      :Promise.resolve({present:present,presentAt:present?new Date().toISOString():''});
+    api.then(function(result){
+      E.update('registrations',r.id,{present:result.present,presentAt:result.presentAt||''});
+      E.audit(present?'Présence marquée':'Présence annulée',r.eventName||'Événement',r.memberName||'');
+      render();
+    }).catch(function(error){E.toast(error.message||'Impossible de mettre à jour la présence.')});
+  }});
+  var f=$('w-form');
+  if(f){
+    var calc=function(){
+      var m=E.num(f.querySelector('[name="montant"]').value),fr=E.num(f.querySelector('[name="frais"]').value);
+      $('w-net').value=E.money(m-fr);
+      var b=E.find('beneficiaries',f.querySelector('[name="beneficiaireId"]').value);
+      $('w-recap').innerHTML='<b>Récapitulatif de confirmation</b><br>Destination : '+esc(f.querySelector('[name="destination"]').value)+
+        '<br>Montant : '+esc(E.money(m))+'<br>Frais : '+esc(E.money(fr))+'<br><b>Montant net reçu : '+esc(E.money(m-fr))+'</b>'+
+        '<br>Motif : '+esc(f.querySelector('[name="motif"]').value)+'<br>Bénéficiaire : '+esc(b?b.nom+' ('+E.mask(b.numero||b.iban)+')':'—');
+    };
+    f.oninput=calc;calc();
+    f.onsubmit=function(e){
+      e.preventDefault();
+      var m=E.num(f.querySelector('[name="montant"]').value),fr=E.num(f.querySelector('[name="frais"]').value);
+      if(m<=0){E.toast('Montant invalide');return}
+      if(m>E.num(E.state.settings.soldeDisponible)){E.toast('⚠️ Vérifier le solde disponible avant d’autoriser le transfert');return}
+      var b=E.find('beneficiaries',f.querySelector('[name="beneficiaireId"]').value);
+      var o=E.add('withdrawals',{reference:E.ref('RET'),date:E.today(),destination:f.querySelector('[name="destination"]').value,
+        beneficiaireId:b?b.id:'',beneficiaireNom:b?b.nom:'',montant:m,frais:fr,montantNet:m-fr,
+        motif:f.querySelector('[name="motif"]').value,statut:'en attente de validation',auteur:'Trésorier',
+        approbateur:'',refTransfert:'',justificatif:''});
+      E.audit('Demande de retrait créée','Soumission pour validation',o.reference,'Trésorier');
+      E.toast('✅ Demande soumise : '+o.statut);ui.retraitTab='demandes';render();
+    };
+  }
+  var g=$('qr-gen');if(g)g.onclick=function(){
+    var url=$('qr-url').value.trim();E.state.settings.domainePaiement=url;E.save();
+    try{var q=qrcode(0,'L');q.addData(url);q.make();$('qr-box').innerHTML=q.createImgTag(4,2);$('qr-link').textContent=url;E.toast('✅ QR généré')}
+    catch(e){E.toast('❌ Adresse trop longue')}
+  };
+  var attendanceQrButton=$('attendance-qr-gen');
+  if(attendanceQrButton)attendanceQrButton.onclick=function(){
+    var input=$('attendance-qr-url'),url=input.value.trim();
+    if(!/^https?:\/\//i.test(url)){E.toast('Ouvrez le tableau de bord avec Live Server et indiquez une adresse http(s).');return}
+    try{
+      var qrPresence=qrcode(0,'L');qrPresence.addData(url);qrPresence.make();
+      $('attendance-qr-box').innerHTML=qrPresence.createImgTag(4,2);
+      $('attendance-qr-link').textContent=url;
+      E.state.settings.attendanceUrl=url;E.save();
+      E.audit('QR de présence généré','Mode local',url);
+      E.toast('✅ QR de présence généré');
+    }catch(e){E.toast('❌ Adresse trop longue pour générer le QR')}
+  };
+  var c=$('cf-save');if(c)c.onclick=function(){
+    var s=E.state.settings;
+    s.church=$('cf-church').value;s.domainePaiement=$('cf-domaine').value;s.compteMarchand=$('cf-marchand').value;
+    s.beneficiaire=$('cf-benef').value;s.prestataire=$('cf-prest').value;s.apiBase=$('cf-api').value.trim();s.seuilDoubleValidation=E.num($('cf-seuil').value);
+    E.save();E.audit('Configuration modifiée','Réglages','Nom de l’église et domaine de paiement');E.toast('✅ Enregistré');render();
+  };
+  /* Modules CAM */
+  document.querySelectorAll('[data-camtab]').forEach(function(b){b.onclick=function(){ui.camTab=b.dataset.camtab;render()}});
+  document.querySelectorAll('[data-camadd]').forEach(function(b){b.onclick=function(){
+    var c=b.dataset.camadd;if(SCHEMAS[c])openForm(SCHEMAS[c],null,c);
+  }});
+  var rg=$('rg-save');if(rg)rg.onclick=function(){
+    E.state.settings.church=$('rg-church').value;E.state.settings.short=$('rg-short').value;
+    E.state.settings.devise=$('rg-devise').value;E.state.settings.domainePaiement=$('rg-domaine').value;
+    E.save();E.audit('Réglages CAM modifiés','Base de données CAM','');E.toast('✅ Réglages enregistrés');render();
+  };
+  var ce=$('cam-export');if(ce)ce.onclick=function(){
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'CAM',date:new Date().toISOString(),data:E.state},null,2)],{type:'application/json'}));
+    a.download='sauvegarde-CAM-'+E.today()+'.json';document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},800);
+    E.toast('✅ Sauvegarde téléchargée');
+  };
+  var cc=$('cam-csv');if(cc)cc.onclick=function(){
+    E.csv([['Prénoms','Nom','Département','Statut','Provenance','Responsable','Naissance','Intégration','Téléphone']]
+      .concat(E.list('members').map(function(m){return [m.prenom,m.nom,m.departement,m.statut,m.provenance,m.responsable,m.naissance,m.dateIntegration,m.tel]})),
+      'cam-membres-'+E.today()+'.csv');
+  };
+  var ci=$('cam-import');if(ci)ci.onclick=function(){
+    var f=$('cam-file');if(!f||!f.files||!f.files[0]){E.toast('Choisissez un fichier .json');return}
+    var r=new FileReader();
+    r.onload=function(){
+      try{
+        var o=JSON.parse(r.result),d=o.data||o;
+        Object.keys(d).forEach(function(k){E.state[k]=d[k]});
+        E.save();E.audit('Sauvegarde CAM restaurée','Base de données CAM','');
+        $('cam-msg').textContent='✅ Données restaurées.';E.toast('✅ Restauration terminée');render();
+      }catch(err){$('cam-msg').textContent='❌ Fichier illisible : '+err.message}
+    };
+    r.readAsText(f.files[0]);
+  };
+}
+
+/* ---------- Actions ---------- */
+function exportExcel(rows,name){
+  var html='<html><head><meta charset="utf-8"></head><body><table border="1">'+rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>'}).join('')+'</tr>'}).join('')+'</table></body></html>';
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'application/vnd.ms-excel;charset=utf-8'}));
+  a.download=name+'.xls';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},800);
+}
+$('page').addEventListener('click',function(e){
+  if(!A.can(ui.page)){E.toast('⛔ Vous n’avez pas accès à ce module.');return}
+  var n2=e.target.closest('[data-nav2]');if(n2)return go(n2.dataset.nav2);
+  var requestAction=e.target.closest('[data-membership-action]');
+  if(requestAction){
+    if(!A.isAdmin()){E.toast('⛔ Seul l’administrateur peut traiter les demandes.');return}
+    if(A.isBackendMode()){
+      requestAction.disabled=true;
+      A.reviewMembershipRequest(requestAction.dataset.id,requestAction.dataset.membershipAction==='approve'?'accept':'reject')
+        .then(function(result){
+          E.toast(result.message);
+          if(result.ok)render();
+          else requestAction.disabled=false;
+        });
+      return;
+    }
+    var request=E.find('membership_requests',requestAction.dataset.id);
+    if(!request||request.statut!=='en attente'){E.toast('Cette demande a déjà été traitée.');return}
+    var decision=requestAction.dataset.membershipAction;
+    if(decision==='approve'){
+      var phone=request.tel.replace(/\D/g,'');
+      var duplicateMember=E.list('members').find(function(member){
+        return phone&&String(member.tel||'').replace(/\D/g,'')===phone;
+      });
+      var member=duplicateMember||E.add('members',{
+        nom:request.nom,prenom:request.prenom,tel:request.tel,email:request.email||'',
+        adresse:request.adresse||'',statut:'Actif',provenance:'Demande d’inscription'
+      });
+      E.update('membership_requests',request.id,{
+        statut:'approuvée',reviewedAt:new Date().toISOString(),memberId:member.id
+      });
+      E.audit('Demande de membre approuvée','Fiche membre créée ou déjà existante',E.fullName(member));
+      E.toast('✅ Demande approuvée');
+    }else if(decision==='reject'){
+      E.update('membership_requests',request.id,{statut:'refusée',reviewedAt:new Date().toISOString()});
+      E.audit('Demande de membre refusée','Demande d’inscription',E.fullName(request));
+      E.toast('Demande refusée');
+    }
+    return render();
+  }
+  var ut=e.target.closest('[data-user-toggle]');
+  if(ut){
+    if(!A.isAdmin()){E.toast('⛔ Seul l’administrateur peut gérer les accès.');return}
+    var status=ut.dataset.status;
+    if(!confirm(status==='actif'?'Activer ce compte ?':'Désactiver ce compte ?'))return;
+    var change=A.isBackendMode()?A.setUserStatusRemote(ut.dataset.userToggle,status):Promise.resolve(A.setUserStatus(ut.dataset.userToggle,status));
+    change.then(function(result){
+      E.toast(result.message);
+      if(result.ok)render();
+    });
+    return;
+  }
+  var rt=e.target.closest('[data-rtab]');if(rt){ui.retraitTab=rt.dataset.rtab;return render()}
+  var rp=e.target.closest('[data-rapport]');if(rp){ui.rapport=rp.dataset.rapport;return render()}
+  var v=e.target.closest('[data-valide]');if(v){var x=E.find('expenses',v.dataset.valide);if(x){E.update('expenses',x.id,{valide:!x.valide});E.audit('Validation dépense','Validation / annulation',x.libelle);E.toast('✅ Mis à jour');render()}return}
+  var wa=e.target.closest('[data-wact]');
+  if(wa){
+    var w=E.find('withdrawals',wa.dataset.wact?wa.dataset.id:'');if(!w)return;
+    var act=wa.dataset.wact;
+    if(act==='approve'){
+      if(w.statut!=='en attente de validation'){E.toast('Statut incompatible');return}
+      var motif=prompt('Motif de la validation :');if(!motif)return;
+      var seuil=E.num(E.state.settings.seuilDoubleValidation);
+      var patch={statut:'approuvé',approbateur:'Responsable financier',motifValidation:motif};
+      E.update('withdrawals',w.id,patch);
+      E.audit('Retrait approuvé',motif+' · seuil double validation : '+(E.num(w.montant)>seuil?'oui':'non'),w.reference,'Responsable financier');
+      if(E.num(w.montant)>seuil)E.toast('⚠️ Montant au-delà du plafond : double validation requise');
+      else E.toast('✅ Demande approuvée');
+    }else if(act==='execute'){
+      if(w.statut!=='approuvé'&&w.statut!=='en cours'){E.toast('La demande doit être approuvée');return}
+      var ref=prompt('Référence du transfert / justificatif (traitement manuel contrôlé) :');if(!ref)return;
+      E.update('withdrawals',w.id,{statut:'exécuté',refTransfert:ref,justificatif:ref,dateExecution:new Date().toISOString()});
+      E.audit('Retrait exécuté','Transfert confirmé, référence vérifiable',w.reference+' · '+ref,'Responsable financier');
+      E.toast('✅ Retrait exécuté');
+    }else{
+      if(w.statut==='exécuté'){E.toast('Un retrait exécuté ne peut pas être marqué en échec');return}
+      var m2=prompt('Motif de l’échec (rapprocher le statut auprès du prestataire) :');if(!m2)return;
+      E.update('withdrawals',w.id,{statut:'échoué',motifEchec:m2});
+      E.audit('Retrait en échec',m2,w.reference,'Responsable financier');
+      E.toast('⚠️ Échec enregistré — ne pas marquer comme payé');
+    }
+    return render();
+  }
+  var eb=e.target.closest('[data-edit-ben]');if(eb)return openForm(SCHEMAS.beneficiaries,E.find('beneficiaries',eb.dataset.editBen),'beneficiaries');
+  var ab=e.target.closest('[data-add-ben]');if(ab){
+    openForm(SCHEMAS.beneficiaries,null,'beneficiaries');
+    return;
+  }
+  var ap=e.target.closest('[data-act="add-project"]');if(ap)return openForm(SCHEMAS.projects,null,'projects');
+  var b=e.target.closest('[data-act]');if(!b)return;
+  var act=b.dataset.act,c=collOf(ui.page),s=SCHEMAS[c];
+  if(act==='add'&&s)return openForm(s,null,c);
+  if(act==='edit'&&s)return openForm(s,E.find(c,b.dataset.id),c);
+  if(act==='del'&&s){
+    if(!confirm('Supprimer ?'))return;
+    var deletion=A.isBackendMode()&&(c==='members'||c==='events')
+      ?A.deleteRecordRemote(c,b.dataset.id)
+      :Promise.resolve({ok:true});
+    deletion.then(function(result){
+      if(!result.ok){E.toast(result.message||'Suppression refusée.');return}
+      E.remove(c,b.dataset.id);E.audit('Suppression','Suppression d’un enregistrement','',c);render();
+    });
+    return;
+  }
+  if(act==='csv'&&s)return E.csv(s.csv(),ui.page+'-'+E.today()+'.csv');
+  if(act==='print')return window.print();
+  if(act==='csv-tx'){
+    var rows=[['Sens','Contributeur / bénéficiaire','Référence','Date','Heure','Type','Moyen de paiement / destination','Montant','Frais','Montant net','Statut','Référence prestataire']];
+    function txParts(o){
+      var date=o.dateExecution||o.date||o.createdAt||'',heure=o.heure||o.time||'';
+      if(!heure&&String(date).length>10)heure=E.fmtTime(date);
+      if(!heure&&(o.dateExecution||o.createdAt))heure=E.fmtTime(o.dateExecution||o.createdAt);
+      return [date?E.fmtShort(date):'',heure];
+    }
+    function txNet(o){return o.montantNet==null?E.num(o.montant)-E.num(o.frais):E.num(o.montantNet)}
+    E.list('contributions').forEach(function(c){
+      var dt=txParts(c);
+      rows.push(['Entrant',c.nom||c.contributeur||'Anonyme',c.reference,dt[0],dt[1],c.type,c.moyen||c.moyenPaiement,c.montant,c.frais,txNet(c),c.statut,c.refPrestataire||c.referencePrestataire]);
+    });
+    E.list('withdrawals').forEach(function(w){
+      var dt=txParts(w);
+      rows.push(['Sortant',w.beneficiaireNom||'',w.reference,dt[0],dt[1],'Retrait / transfert',w.destination,w.montant,w.frais,txNet(w),w.statut,w.refTransfert]);
+    });
+    return exportExcel(rows,'transactions-'+E.today());
+  }
+  if(act==='csv-rapport')return exportExcel([['Période','Recettes','Dépenses','Frais','Solde']].concat(
+    Object.keys(E.list('contributions').concat(E.list('expenses')).reduce(function(a,x){a[x.date||E.today()]=1;return a},{})).sort().map(function(k){
+      var r=E.list('contributions').filter(function(c){return c.date===k}).reduce(function(s,c){return s+E.num(c.montant)},0);
+      var d=E.list('expenses').filter(function(x){return x.date===k&&x.valide}).reduce(function(s,x){return s+E.num(x.montant)},0);
+      return [k,r,d,0,r-d];
+    })),'rapport-'+E.today());
+  if(act==='csv-audit')return exportExcel([['Date','Auteur','Action','Motif','Détail']].concat(E.list('audit').map(function(l){return [l.at,l.auteur,l.action,l.motif,l.detail]})),'audit-'+E.today());
+});
+
+/* ---------- Session : mon compte & déconnexion ---------- */
+$('btn-logout').onclick=function(){A.logout()};
+$('btn-account').onclick=function(){
+  var me=A.current();if(!me)return;
+  openModal('🔑 Mon compte',
+    '<p class="mu small">Connecté en tant que <b>'+esc(me.nom)+'</b> ('+esc(A.roleLabel(me.role))+').</p>'+
+    '<p class="mu small">Identifiant : <b>'+esc(me.identifiant)+'</b></p>'+
+    '<hr><h3>Changer mon mot de passe</h3>'+
+    '<form id="pw-form">'+
+      '<label>Ancien mot de passe</label><input id="pw-old" type="password" autocomplete="current-password">'+
+      '<label>Nouveau mot de passe (12 caractères minimum avec le backend)</label><input id="pw-new" type="password" autocomplete="new-password">'+
+      '<label>Confirmer</label><input id="pw-new2" type="password" autocomplete="new-password">'+
+      '<div class="btn-row"><button class="btn pri" type="submit">💾 Enregistrer</button><button class="btn" type="button" data-close>Fermer</button></div>'+
+      '<p class="mu small" id="pw-msg" style="margin-top:10px"></p>'+
+    '</form>');
+  $('pw-form').onsubmit=function(e){
+    e.preventDefault();
+    if($('pw-new').value!==$('pw-new2').value){$('pw-msg').textContent='Les deux mots de passe diffèrent.';return}
+    A.changePasswordRemote($('pw-old').value,$('pw-new').value).then(function(r){
+      $('pw-msg').textContent=r.message;
+      if(r.ok){E.toast(r.message);setTimeout(closeModal,900)}
+    }).catch(function(err){$('pw-msg').textContent=err.message||'La modification a échoué.'});
+  };
+};
+
+/* ---------- Écran de connexion intégré ----------
+   Tout se passe dans index.html : aucune navigation vers connexion.html,
+   donc plus de boucle (sous file://, chaque fichier a son propre stockage
+   et la session créée sur une autre page n'est pas visible ici). */
+function showFatal(err){
+  var p=$('page');
+  if(p)p.innerHTML='<div class="card" style="border-left:4px solid var(--bad)">'+
+    '<h2>⚠️ Affichage interrompu</h2><p class="mu">'+esc(err.message||'Erreur inconnue')+'</p>'+
+    '<button class="btn" onclick="location.reload()">🔄 Recharger</button></div>';
+}
+function showLogin(){
+  var shell=document.querySelector('.shell');
+  if(shell)shell.style.display='none';
+  document.body.insertAdjacentHTML('beforeend',
+    '<div class="gate-wrap" id="gate"><div class="gate-box">'+
+      '<div class="logo">CAM</div>'+
+      '<h2>Connexion à l’administration</h2>'+
+      '<p class="mu small">Le <b>tableau de bord et les graphiques</b> s’affichent après authentification.</p>'+
+      '<form id="gate-form">'+
+        '<label for="gate-id">Identifiant / e-mail</label>'+
+        '<input id="gate-id" autocomplete="username" value="admin" required>'+
+        '<label for="gate-pw">Mot de passe</label>'+
+        '<input id="gate-pw" type="password" autocomplete="current-password" placeholder="••••••••" required>'+
+        '<button class="btn pri big" type="submit" style="margin-top:16px">Se connecter →</button>'+
+      '</form>'+
+      '<div class="gate-msg" id="gate-msg" hidden></div>'+
+      '<div class="gate-hint" id="gate-hint" hidden>⚠️ Connexion locale de test uniquement. Configurez un compte serveur avant tout usage réel.</div>'+
+    '</div></div>');
+  try{$('gate-hint').hidden=A.isBackendMode()||!(E.state.users||[]).some(function(x){return x.mustChangePassword})}catch(e){}
+  if(!A.isBackendMode()&&!A.users().some(function(user){return user.statut==='actif'})){
+    var localHint=$('gate-hint');
+    localHint.hidden=false;
+    localHint.innerHTML='Aucun compte local disponible. Démarrez le backend puis ouvrez <a href="http://localhost:3000/1-Web-Tableau-de-bord/index.html">le tableau de bord depuis le serveur</a>.';
+    $('gate-form').querySelector('button[type="submit"]').disabled=true;
+  }
+  $('gate-form').onsubmit=function(e){
+    e.preventDefault();
+    var button=$('gate-form').querySelector('button[type="submit"]');
+    button.disabled=true;
+    A.loginRemote($('gate-id').value,$('gate-pw').value).then(function(r){
+      if(!r.ok){var m=$('gate-msg');m.hidden=false;m.textContent=r.message||'Identifiants incorrects.';return}
+      logged=true;
+      var g=$('gate');if(g)g.remove();
+      if(shell)shell.style.display='';
+      try{renderNav();render()}catch(err2){showFatal(err2)}
+    }).catch(function(err){
+      var m=$('gate-msg');m.hidden=false;m.textContent=(err&&err.message)||'Erreur de connexion';
+    }).finally(function(){if(button.isConnected)button.disabled=false});
+  };
+  $('gate-pw').focus();
+}
+A.backendReady.then(function(){
+  logged=!!A.isActive();
+  if(logged){
+    try{renderNav();render()}catch(err){showFatal(err)}
+  }else{
+    showLogin();
+  }
+}).catch(showFatal);
+})();
+</script>
+</body>
+</html>

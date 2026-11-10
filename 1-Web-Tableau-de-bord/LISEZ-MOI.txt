@@ -1,0 +1,66 @@
+1 · WEB — TABLEAU DE BORD
+=========================
+
+Ouvrir : connexion.html
+L’administrateur initial se configure via `ADMIN_USERNAME` et `ADMIN_PASSWORD`
+dans `backend/.env`, puis `npm run setup`.
+
+Ce dossier contient tout ce qu'il faut : index.html, connexion.html,
+theme.css, store.js, auth.js, cam.js, qrcode.js. Aucun autre dossier n'est
+nécessaire.
+
+La connexion se fait sur connexion.html, puis ouvre index.html après
+authentification. En ouvrant directement index.html, un écran de connexion
+reste également disponible.
+
+Lancez les applications depuis le backend Node.js pour utiliser la session
+serveur et PostgreSQL. Ouvrir les fichiers directement ou avec Live Server
+n'active pas l'authentification serveur.
+
+Essai des présences par QR :
+- Depuis le tableau de bord, ouvrir « QR Code permanent », puis générer le QR
+  de présence. Il mène à presence.html; la personne choisit ensuite l’événement.
+- Le membre recherche son nom; seuls les noms correspondant à sa saisie sont
+  affichés. L’invité renseigne son nom, ses prénoms et son téléphone (obligatoires),
+  ainsi que son e-mail et son adresse (facultatifs).
+- La présence est pointée immédiatement et apparaît dans le tableau de bord.
+  Les doublons sont refusés pour un même membre/événement ou un même numéro
+  d’invité/événement.
+- Avec le backend actif, la page charge les événements et les membres depuis
+  PostgreSQL et écrit les pointages dans la base partagée. Le QR doit pointer
+  vers une adresse réseau accessible par les téléphones.
+
+Le tableau de bord affiche les indicateurs calculés à partir des données
+enregistrées. Aucune valeur financière fictive n'est affichée.
+
+Accès par rôle :
+- Administrateur, Pasteur et Assistante du Pasteur : accès à tous les modules.
+- Trésorière / Trésorier : modules généraux et modules financiers.
+- Responsable, Responsable financier et Auditeur : événements, départements,
+  préparation du culte, programmes, comptes rendus et ressources. Les modules
+  réservés et financiers sont masqués et refusés lors de la navigation directe.
+- L'administrateur crée les comptes dans « Comptes & accès ». Un nouveau compte
+  est inactif jusqu'à ce que l'administrateur l'active. Les comptes existants
+  non administrateurs sont également désactivés lors de la première mise à jour
+  pour être vérifiés et activés par l'administrateur. Le rôle Membre n'ouvre pas
+  le tableau de bord; les membres utilisent l'application mobile.
+
+Les sessions et routes administrateur du backend sont protégées côté serveur.
+Les modules qui n'ont pas encore été migrés vers l'API restent locaux et ne
+doivent pas être utilisés avec des données sensibles ou réelles.
+
+La page « Transactions » sépare le contributeur / bénéficiaire, la référence,
+la date, l'heure, le type, le moyen de paiement / la destination, le montant,
+les frais, le montant net, le statut et la référence prestataire. L'export
+reprend ces mêmes champs.
+
+La page de connexion accepte les demandes d'inscription comme membre. Ces
+demandes restent en attente jusqu'à leur traitement par l'administrateur depuis
+« Comptes & accès »; l'approbation crée une fiche membre, pas un compte de
+connexion. Avec le backend, demandes et fiches sont stockées dans PostgreSQL.
+
+Le menu « Présences » liste les inscriptions aux événements effectuées depuis
+l'application mobile. L'administrateur peut marquer les inscrits présents,
+puis exporter la liste en CSV ou l'imprimer / l'enregistrer en PDF.
+Avec le backend, les inscriptions mobiles et présences QR sont chargées depuis
+PostgreSQL. Le pointage manuel et l'export restent disponibles depuis ce menu.

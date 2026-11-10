@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Présence — CAM</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  body{min-height:100vh;background:radial-gradient(ellipse at 18% 15%,rgba(255,106,19,.14),transparent 42%),radial-gradient(ellipse at 85% 85%,rgba(96,165,250,.1),transparent 38%),var(--bg)}
+  .presence-wrap{min-height:100vh;display:grid;place-items:center;padding:20px}
+  .presence-card{width:100%;max-width:620px;padding:clamp(20px,5vw,36px);border:1px solid var(--line);border-radius:22px;background:var(--surface);box-shadow:var(--shadow)}
+  .presence-brand{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+  .presence-brand .logo{width:48px;height:48px;border-radius:15px}
+  .presence-brand b{display:block;font:800 1.1em var(--font-title)}
+  .presence-brand small{color:var(--muted)}
+  .presence-card h1{font-size:1.55em;margin-bottom:6px}
+  .presence-card .intro{color:var(--muted);margin-bottom:20px}
+  .choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+  .choice{min-height:112px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;white-space:normal;text-align:left}
+  .choice .ico{font-size:1.6em}
+  .presence-result{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface2)}
+  .presence-error{margin-top:14px;padding:12px;border-radius:var(--radius-sm);font-size:.86em;background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);color:#ffb3b3}
+  .presence-success{margin-top:14px;padding:12px;border-radius:var(--radius-sm);font-size:.9em;background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid var(--ok);color:var(--ok)}
+  .member-results{display:grid;gap:8px;margin-top:10px}
+  .member-result{display:block;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface2);color:var(--text);text-align:left;cursor:pointer}
+  .member-result:hover,.member-result:focus{border-color:var(--accent)}
+  .presence-footer{margin:18px 0 0;text-align:center;color:var(--muted);font-size:.76em}
+  @media(max-width:420px){.choice-grid{grid-template-columns:1fr}}
+</style>
+<script src="store.js"></script>
+</head>
+<body>
+<main class="presence-wrap">
+  <section class="presence-card" aria-labelledby="presence-title">
+    <div class="presence-brand">
+      <div class="logo">CAM</div>
+      <div><b id="church-name">CAM</b><small>Enregistrement des présences</small></div>
+    </div>
+    <h1 id="presence-title">Bienvenue</h1>
+    <p class="intro">Choisissez l’événement, puis indiquez si vous êtes membre ou invité.</p>
+    <div class="field">
+      <label for="presence-event">Événement</label>
+      <select id="presence-event" required>
+        <option value="">Chargement des événements…</option>
+      </select>
+    </div>
+    <div id="presence-message" aria-live="polite"></div>
+    <section id="presence-choice" hidden>
+      <h2>Vous êtes…</h2>
+      <div class="choice-grid">
+        <button class="btn choice" type="button" data-kind="member"><span class="ico">👥</span><b>Membre de l’église</b><small>Recherchez votre nom</small></button>
+        <button class="btn choice" type="button" data-kind="guest"><span class="ico">👋</span><b>Invité(e)</b><small>Remplissez le formulaire de visite</small></button>
+      </div>
+    </section>
+    <section id="member-panel" hidden>
+      <hr>
+      <h2>Rechercher votre nom</h2>
+      <p class="mu small">Saisissez votre nom ou vos prénoms. Seuls les résultats correspondants apparaîtront.</p>
+      <div class="field">
+        <label for="member-search">Nom et prénoms</label>
+        <input id="member-search" type="search" autocomplete="off" placeholder="Commencez à écrire votre nom" aria-controls="member-results">
+      </div>
+      <div class="member-results" id="member-results" role="listbox" aria-label="Résultats des membres"></div>
+      <div class="presence-result" id="member-selected" hidden></div>
+      <div class="btn-row">
+        <button class="btn pri" id="member-submit" type="button" disabled>✅ Marquer ma présence</button>
+        <button class="btn" type="button" data-back>Retour</button>
+      </div>
+    </section>
+    <section id="guest-panel" hidden>
+      <hr>
+      <h2>Formulaire invité(e)</h2>
+      <form id="guest-form">
+        <div class="grid g2">
+          <div class="field"><label for="guest-lastname">Nom *</label><input id="guest-lastname" name="nom" required autocomplete="family-name"></div>
+          <div class="field"><label for="guest-firstname">Prénoms *</label><input id="guest-firstname" name="prenoms" required autocomplete="given-name"></div>
+          <div class="field"><label for="guest-phone">Téléphone *</label><input id="guest-phone" name="telephone" type="tel" required autocomplete="tel"></div>
+          <div class="field"><label for="guest-email">E-mail</label><input id="guest-email" name="email" type="email" autocomplete="email"></div>
+          <div class="field"><label for="guest-address">Adresse</label><input id="guest-address" name="adresse" autocomplete="street-address"></div>
+        </div>
+        <div class="btn-row">
+          <button class="btn pri" type="submit">✅ Envoyer et marquer ma présence</button>
+          <button class="btn" type="button" data-back>Retour</button>
+        </div>
+      </form>
+    </section>
+    <p class="presence-footer">Mode essai local : les données de présence restent dans ce navigateur.</p>
+  </section>
+</main>
+<script>
+(function(){
+  'use strict';
+  var E=window.EGL;
+  var eventSelect=document.getElementById('presence-event');
+  var choice=document.getElementById('presence-choice');
+  var memberPanel=document.getElementById('member-panel');
+  var guestPanel=document.getElementById('guest-panel');
+  var message=document.getElementById('presence-message');
+  var search=document.getElementById('member-search');
+  var results=document.getElementById('member-results');
+  var selectedBox=document.getElementById('member-selected');
+  var memberSubmit=document.getElementById('member-submit');
+  var selectedMember=null;
+  var selectedEvent=null;
+  if(!E){
+    eventSelect.innerHTML='<option value="">Erreur de chargement</option>';
+    message.innerHTML='<div class="presence-error">Impossible de charger les données. Vérifiez que store.js est présent à côté de cette page.</div>';
+    return;
+  }
+  var apiBase=(E.state.settings.apiBase||(/^https?:$/.test(location.protocol)?location.origin:'')).replace(/\/$/,'');
+  function initialize(){
+  document.getElementById('church-name').textContent=E.state.settings.church||'CAM';
+  var events=E.list('events').slice().sort(function(a,b){
+    return (a.date||'').localeCompare(b.date||'')||(a.heure||'').localeCompare(b.heure||'');
+  });
+  eventSelect.innerHTML='<option value="">— Choisir un événement —</option>'+
+    events.map(function(ev){
+      return '<option value="'+E.esc(ev.id)+'">'+E.esc(ev.titre)+' · '+E.esc(E.fmtShort(ev.date))+'</option>';
+    }).join('');
+  if(!events.length){
+    eventSelect.disabled=true;
+    message.innerHTML='<div class="presence-error">Aucun événement n’est disponible. Demandez à l’équipe de créer l’événement dans le tableau de bord.</div>';
+  }
+  eventSelect.onchange=function(){
+    selectedEvent=E.find('events',eventSelect.value);
+    selectedMember=null;
+    choice.hidden=!selectedEvent;
+    memberPanel.hidden=true;
+    guestPanel.hidden=true;
+    message.textContent='';
+  };
+  document.querySelectorAll('[data-kind]').forEach(function(button){
+    button.onclick=function(){
+      memberPanel.hidden=button.dataset.kind!=='member';
+      guestPanel.hidden=button.dataset.kind!=='guest';
+      selectedMember=null;
+      selectedBox.hidden=true;
+      memberSubmit.disabled=true;
+      search.value='';
+      results.innerHTML='';
+      message.textContent='';
+      if(button.dataset.kind==='member')search.focus();
+    };
+  });
+  document.querySelectorAll('[data-back]').forEach(function(button){
+    button.onclick=function(){
+      memberPanel.hidden=true;
+      guestPanel.hidden=true;
+      message.textContent='';
+      choice.hidden=!selectedEvent;
+    };
+  });
+  function showMessage(text,success){
+    message.innerHTML='<div class="presence-'+(success?'success':'error')+'">'+E.esc(text)+'</div>';
+  }
+  function registrationForMember(ev,member){
+    return E.list('registrations').find(function(r){return r.eventId===ev.id&&r.memberId===member.id});
+  }
+  function markMember(member){
+    if(!selectedEvent||!member)return;
+    if(apiBase){
+      memberSubmit.disabled=true;
+      fetch(apiBase+'/api/public/attendance',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({eventId:selectedEvent.id,category:'Membre',memberId:member.id})
+      }).then(function(response){
+        return response.json().then(function(data){return {ok:response.ok,data:data}});
+      }).then(function(result){
+        if(!result.ok)throw new Error(result.data.message||'La présence n’a pas pu être enregistrée.');
+        showMessage('Présence enregistrée pour '+E.fullName(member).trim()+'. Merci et bienvenue !',true);
+      }).catch(function(error){
+        showMessage(error.message||'Le serveur est injoignable. La présence n’a pas été enregistrée.',false);
+        memberSubmit.disabled=false;
+      });
+      return;
+    }
+    var existing=registrationForMember(selectedEvent,member);
+    if(existing&&existing.present){
+      showMessage('Votre présence est déjà enregistrée pour cet événement.',true);
+      return;
+    }
+    var now=new Date().toISOString();
+    if(existing){
+      E.update('registrations',existing.id,{present:true,presentAt:now,category:'Membre'});
+    }else{
+      E.add('registrations',{
+        eventId:selectedEvent.id,eventName:selectedEvent.titre,memberId:member.id,
+        memberName:E.fullName(member).trim(),category:'Membre',date:E.today(),
+        registeredAt:now,present:true,presentAt:now
+      });
+    }
+    E.audit('Présence membre enregistrée',selectedEvent.titre,E.fullName(member).trim());
+    showMessage('Présence enregistrée pour '+E.fullName(member).trim()+'. Merci et bienvenue !',true);
+    memberSubmit.disabled=true;
+  }
+  search.oninput=function(){
+    selectedMember=null;
+    selectedBox.hidden=true;
+    memberSubmit.disabled=true;
+    var query=E.norm(search.value);
+    results.innerHTML='';
+    if(query.length<2)return;
+    E.list('members').filter(function(member){
+      return E.norm(E.fullName(member)).indexOf(query)!==-1;
+    }).slice(0,8).forEach(function(member){
+      var button=document.createElement('button');
+      button.type='button';
+      button.className='member-result';
+      button.setAttribute('role','option');
+      button.textContent=E.fullName(member).trim();
+      button.onclick=function(){
+        selectedMember=member;
+        selectedBox.textContent='Votre nom : '+E.fullName(member).trim();
+        selectedBox.hidden=false;
+        memberSubmit.disabled=false;
+        results.innerHTML='';
+      };
+      results.appendChild(button);
+    });
+    if(!results.children.length){
+      var noMatch=document.createElement('p');
+      noMatch.className='mu small';
+      noMatch.textContent='Aucun nom correspondant. Vérifiez l’orthographe ou contactez l’accueil.';
+      results.appendChild(noMatch);
+    }
+  };
+  memberSubmit.onclick=function(){markMember(selectedMember)};
+  document.getElementById('guest-form').onsubmit=function(event){
+    event.preventDefault();
+    if(!selectedEvent){showMessage('Choisissez un événement.',false);return}
+    var lastname=document.getElementById('guest-lastname').value.trim();
+    var firstname=document.getElementById('guest-firstname').value.trim();
+    var phone=document.getElementById('guest-phone').value.trim();
+    var email=document.getElementById('guest-email').value.trim();
+    var address=document.getElementById('guest-address').value.trim();
+    if(!lastname||!firstname||!phone){showMessage('Le nom, les prénoms et le téléphone sont obligatoires.',false);return}
+    var phoneKey=phone.replace(/\D/g,'');
+    if(phoneKey.length<6){showMessage('Vérifiez le numéro de téléphone saisi.',false);return}
+    if(apiBase){
+      var guestSubmit=event.target.querySelector('button[type="submit"]');
+      guestSubmit.disabled=true;
+      fetch(apiBase+'/api/public/attendance',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({eventId:selectedEvent.id,category:'Invité(e)',nom:lastname,prenom:firstname,tel:phone,email:email,adresse:address})
+      }).then(function(response){
+        return response.json().then(function(data){return {ok:response.ok,data:data}});
+      }).then(function(result){
+        if(!result.ok)throw new Error(result.data.message||'La présence n’a pas pu être enregistrée.');
+        event.target.reset();
+        showMessage('Présence enregistrée pour '+(firstname+' '+lastname).trim()+'. Merci de votre visite !',true);
+      }).catch(function(error){
+        showMessage(error.message||'Le serveur est injoignable. La présence n’a pas été enregistrée.',false);
+      }).finally(function(){guestSubmit.disabled=false});
+      return;
+    }
+    var duplicate=E.list('registrations').some(function(registration){
+      return registration.eventId===selectedEvent.id&&registration.category==='Invité(e)'&&
+        String(registration.telephone||'').replace(/\D/g,'')===phoneKey;
+    });
+    if(duplicate){showMessage('Une présence est déjà enregistrée avec ce numéro pour cet événement.',false);return}
+    var fullName=(firstname+' '+lastname).trim(),now=new Date().toISOString();
+    E.add('registrations',{
+      eventId:selectedEvent.id,eventName:selectedEvent.titre,memberId:'',
+      memberName:fullName,category:'Invité(e)',nom:lastname,prenoms:firstname,
+      telephone:phone,email:email,adresse:address,date:E.today(),registeredAt:now,
+      present:true,presentAt:now
+    });
+    E.audit('Présence invité enregistrée',selectedEvent.titre,fullName);
+    event.target.reset();
+    showMessage('Présence enregistrée pour '+fullName+'. Merci de votre visite !',true);
+  };
+  }
+  if(apiBase){
+    fetch(apiBase+'/api/public/bootstrap').then(function(response){
+      if(!response.ok)throw new Error('Le service de données n’est pas disponible.');
+      return response.json();
+    }).then(function(data){
+      E.state.events=data.events||[];
+      E.state.members=data.members||[];
+      initialize();
+    }).catch(function(error){
+      eventSelect.disabled=true;
+      message.innerHTML='<div class="presence-error">'+E.esc(error.message||'Le serveur est injoignable. Aucune présence ne peut être enregistrée.')+'</div>';
+    });
+  }else{
+    initialize();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+CAM — LES 3 APPLICATIONS SÉPARÉES
+=================================
+
+Chaque dossier est AUTONOME : il contient tous ses fichiers et fonctionne
+seul (aucun dossier "shared", aucun chemin ../ vers un autre projet).
+Pour une première vérification, ouvrez le index.html de chaque application.
+Vous pouvez aussi ouvrir le index.html à la racine de ce dossier : c'est un
+petit portail avec les 3 boutons.
+
+
+1-Web-Tableau-de-bord/
+----------------------
+Administration web + tableau de bord et graphiques basés sur les données
+enregistrées (indicateurs, contributions, membres par département, QR, ...).
+  Ouvrir  : index.html
+  connexion.html est la page de connexion. Configurez l’administrateur dans
+  backend/.env puis exécutez `npm run setup`.
+
+
+2-Application-mobile/
+---------------------
+Espace membres : accueil, membres, activités et inscriptions aux événements,
+enseignements, vie spirituelle, contributions, départements, notifications,
+carte de membre.
+  Ouvrir  : index.html
+  Accès libre, sans connexion.
+  Le bouton « Ouvrir la page de contribution » pointe vers le dossier 3.
+  Avec le backend, membres, événements et inscriptions utilisent PostgreSQL.
+
+
+3-E-Offring/
+------------
+Interface publique de contribution. Aucun paiement ne peut être confirmé
+avant l’intégration réelle du prestataire.
+  Ouvrir  : index.html
+  Accès libre, sans compte.
+  Les animations (GSAP / Motion) et la police Sora viennent d'Internet :
+  sans réseau la page reste entièrement utilisable, mais sans animations.
+
+
+NOTES
+-----
+Backend local Node.js + PostgreSQL :
+1. Depuis le dossier backend, copiez .env.example vers .env.
+2. Choisissez un mot de passe administrateur unique (12 caractères minimum)
+   et une clé SESSION_SECRET (générez-la avec `openssl rand -hex 32`).
+3. Vérifiez DB_NAME / DB_USER dans .env. PostgreSQL doit être démarré.
+4. Exécutez `npm install`, `npm run setup`, puis `npm start`.
+5. Ouvrez http://localhost:3000. Les trois applications sont alors servies
+   sur la même origine et les formulaires membre, événements et présences
+   utilisent l'API.
+
+Le backend protège la connexion, les comptes, l’approbation des demandes,
+les membres, événements et inscriptions/présences. Plusieurs modules
+historiques utilisent encore le stockage local et ne sont pas migrés vers
+PostgreSQL. Ne mettez pas les applications en ligne avec des données réelles
+avant leur migration, une configuration HTTPS et une revue de sécurité. Le
+paiement reste désactivé jusqu’à l’intégration réelle du prestataire.
+* Les dossiers d'origine n'ont PAS été modifiés ni déplacés :
+    - /Users/daaks-jo/Desktop/ WEB CAM
+    - /Users/daaks-jo/Desktop/E-offring
+    - /Users/daaks-jo/Desktop/Daak's_mystic/Application_Eglise

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Connexion — CAM</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  body{min-height:100vh;background:radial-gradient(ellipse at 18% 15%,rgba(255,106,19,.16),transparent 42%),radial-gradient(ellipse at 85% 85%,rgba(96,165,250,.12),transparent 38%),var(--bg)}
+  .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px}
+  .login-card{width:100%;max-width:470px;padding:clamp(24px,6vw,42px);border:1px solid var(--line);border-radius:22px;background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:var(--shadow)}
+  .login-brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+  .login-brand .logo{width:52px;height:52px;border-radius:16px}
+  .login-brand b{display:block;font:800 1.15em var(--font-title)}
+  .login-brand span{display:block;color:var(--muted);font-size:.8em}
+  .login-card h1{font-size:1.75em;margin-bottom:8px}
+  .login-intro{color:var(--muted);margin-bottom:20px}
+  .login-card input{margin-bottom:8px}
+  .login-card .btn{width:100%;margin-top:14px}
+  .login-error,.login-hint{margin-top:14px;padding:12px;border-radius:var(--radius-sm);font-size:.86em}
+  .login-error{background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);color:#ffb3b3}
+  .login-hint{background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);color:var(--accent-2)}
+  .signup-link{display:block;width:100%;margin-top:12px;background:transparent;border:0;color:var(--accent-2);text-decoration:underline;cursor:pointer}
+  .signup-panel{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+  .login-foot{margin-top:22px;text-align:center;color:var(--muted);font-size:.78em}
+</style>
+<script src="store.js"></script>
+<script src="auth.js"></script>
+</head>
+<body>
+<main class="login-wrap">
+  <section class="login-card" aria-labelledby="login-title">
+    <div class="login-brand">
+      <div class="logo">CAM</div>
+      <div><b>CAM</b><span>Administration web</span></div>
+    </div>
+    <h1 id="login-title">Connexion</h1>
+    <p class="login-intro">Connectez-vous pour accéder au tableau de bord.</p>
+    <form id="login-form">
+      <label for="login-id">Identifiant ou e-mail</label>
+      <input id="login-id" name="username" autocomplete="username" required autofocus>
+      <label for="login-password">Mot de passe</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <button class="btn pri big" id="login-submit" type="submit">Se connecter</button>
+    </form>
+    <div class="login-error" id="login-error" role="alert" hidden></div>
+    <div class="login-hint" id="login-hint" hidden>
+      Connexion locale de test uniquement. Configurez un compte serveur avant tout usage réel.
+    </div>
+    <button class="signup-link" id="signup-open" type="button" aria-expanded="false" aria-controls="signup-panel">Demander mon inscription comme membre</button>
+    <section class="signup-panel" id="signup-panel" hidden>
+      <h2>Demande d’inscription</h2>
+      <p class="mu small">Votre demande sera examinée par l’administrateur. Ce formulaire crée une demande de fiche membre, pas un compte de connexion.</p>
+      <form id="signup-form">
+        <div class="grid g2">
+          <div class="field"><label for="signup-nom">Nom *</label><input id="signup-nom" required autocomplete="family-name"></div>
+          <div class="field"><label for="signup-prenom">Prénoms *</label><input id="signup-prenom" required autocomplete="given-name"></div>
+          <div class="field"><label for="signup-tel">Téléphone *</label><input id="signup-tel" type="tel" required autocomplete="tel"></div>
+          <div class="field"><label for="signup-email">E-mail</label><input id="signup-email" type="email" autocomplete="email"></div>
+          <div class="field"><label for="signup-adresse">Adresse</label><input id="signup-adresse" autocomplete="street-address"></div>
+        </div>
+        <button class="btn pri" id="signup-submit" type="submit">Envoyer la demande</button>
+      </form>
+      <div class="login-error" id="signup-error" role="alert" hidden></div>
+      <div class="login-hint" id="signup-success" role="status" hidden></div>
+    </section>
+    <p class="login-foot">Version de test locale : les comptes et les données ne sont pas protégés par un serveur.</p>
+  </section>
+</main>
+<script>
+(function(){
+  'use strict';
+  var A=window.EGLAuth,E=window.EGL;
+  var form=document.getElementById('login-form');
+  var id=document.getElementById('login-id');
+  var passwordField=document.getElementById('login-password');
+  var error=document.getElementById('login-error');
+  var hint=document.getElementById('login-hint');
+  var submit=document.getElementById('login-submit');
+  var signupOpen=document.getElementById('signup-open');
+  var signupPanel=document.getElementById('signup-panel');
+  var signupForm=document.getElementById('signup-form');
+  var signupError=document.getElementById('signup-error');
+  var signupSuccess=document.getElementById('signup-success');
+  if(!A||!E){
+    error.hidden=false;
+    error.textContent='Impossible de charger l’authentification. Vérifiez que store.js et auth.js sont présents à côté de cette page.';
+    submit.disabled=true;
+    return;
+  }
+  A.backendReady.then(function(){
+  if(A.isActive()){
+    location.replace('index.html');
+    return;
+  }
+  hint.hidden=A.isBackendMode()||!(E.state.users||[]).some(function(user){return user.mustChangePassword});
+  signupOpen.onclick=function(){
+    signupPanel.hidden=!signupPanel.hidden;
+    signupOpen.setAttribute('aria-expanded',String(!signupPanel.hidden));
+    if(!signupPanel.hidden)document.getElementById('signup-nom').focus();
+  };
+  signupForm.onsubmit=function(event){
+    event.preventDefault();
+    signupError.hidden=true;
+    signupSuccess.hidden=true;
+    var nom=document.getElementById('signup-nom').value.trim();
+    var prenom=document.getElementById('signup-prenom').value.trim();
+    var tel=document.getElementById('signup-tel').value.trim();
+    var email=document.getElementById('signup-email').value.trim();
+    var adresse=document.getElementById('signup-adresse').value.trim();
+    if(!nom||!prenom||!tel){
+      signupError.textContent='Le nom, les prénoms et le téléphone sont obligatoires.';
+      signupError.hidden=false;
+      return;
+    }
+    var apiBase=(E.state.settings.apiBase||(/^https?:$/.test(location.protocol)?location.origin:'')).replace(/\/$/,'');
+    if(apiBase){
+      var apiSubmit=document.getElementById('signup-submit');
+      apiSubmit.disabled=true;
+      fetch(apiBase+'/api/public/membership-requests',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({nom:nom,prenom:prenom,tel:tel,email:email,adresse:adresse})
+      }).then(function(response){
+        return response.json().then(function(data){return {ok:response.ok,data:data}});
+      }).then(function(result){
+        if(!result.ok)throw new Error(result.data.message||'La demande n’a pas pu être enregistrée.');
+        signupForm.reset();
+        signupSuccess.textContent='Demande envoyée. Elle sera vérifiée par l’administrateur avant la création de votre fiche membre.';
+        signupSuccess.hidden=false;
+      }).catch(function(err){
+        signupError.textContent=err.message||'Le serveur est injoignable. La demande n’a pas été envoyée.';
+        signupError.hidden=false;
+      }).finally(function(){apiSubmit.disabled=false});
+      return;
+    }
+    var phoneKey=tel.replace(/\D/g,'');
+    var duplicate=E.list('membership_requests').some(function(request){
+      return request.statut==='en attente'&&(
+        String(request.telephone||'').replace(/\D/g,'')===phoneKey||
+        (email&&String(request.email||'').trim().toLowerCase()===email.toLowerCase())
+      );
+    });
+    if(duplicate){
+      signupError.textContent='Une demande avec ce téléphone ou cet e-mail est déjà en attente.';
+      signupError.hidden=false;
+      return;
+    }
+    E.add('membership_requests',{
+      nom:nom,prenom:prenom,tel:tel,email:email,adresse:adresse,
+      statut:'en attente',submittedAt:new Date().toISOString()
+    });
+    signupForm.reset();
+    signupSuccess.textContent='Demande envoyée. Elle sera vérifiée par l’administrateur avant la création de votre fiche membre.';
+    signupSuccess.hidden=false;
+  };
+  form.onsubmit=function(event){
+    event.preventDefault();
+    error.hidden=true;
+    submit.disabled=true;
+    submit.textContent='Connexion…';
+    var succeeded=false;
+    A.loginRemote(id.value,passwordField.value).then(function(result){
+      if(!result.ok){
+        error.textContent=result.message||'Connexion refusée.';
+        error.hidden=false;
+        passwordField.value='';
+        passwordField.focus();
+        return;
+      }
+      succeeded=true;
+      location.replace('index.html');
+    }).catch(function(err){
+      error.textContent='Une erreur est survenue pendant la connexion : '+(err.message||'erreur inconnue');
+      error.hidden=false;
+      if(!succeeded){
+        submit.disabled=false;
+        submit.textContent='Se connecter';
+      }
+    }).then(function(){
+      if(!succeeded){
+        submit.disabled=false;
+        submit.textContent='Se connecter';
+      }
+    });
+  };
+  }).catch(function(err){
+    error.hidden=false;
+    error.textContent=err.message||'Le serveur ne peut pas vérifier la session.';
+    submit.disabled=true;
+  });
+})();
+</script>
+</body>
+</html>

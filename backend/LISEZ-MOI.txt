@@ -1,0 +1,37 @@
+BACKEND CAM — NODE.JS + POSTGRESQL
+==================================
+
+Préparation :
+1. Démarrez PostgreSQL : `brew services start postgresql@16`
+2. Copiez `.env.example` vers `.env`.
+3. Configurez DB_USER / DB_PASSWORD selon votre PostgreSQL local.
+4. Choisissez ADMIN_USERNAME et un mot de passe administrateur unique de
+   12 caractères minimum.
+5. Générez SESSION_SECRET avec `openssl rand -hex 32`.
+
+Lancement depuis ce dossier :
+  npm install
+  npm run setup
+  npm start
+
+Ouvrez ensuite http://localhost:3000. Le portail et les trois applications
+sont servis depuis la même origine.
+
+Par défaut, le serveur écoute uniquement sur cet ordinateur. Pour un essai
+temporaire avec un téléphone sur le même réseau privé, définissez HOST à
+`0.0.0.0`, puis ouvrez l’adresse IP locale de l’ordinateur depuis le téléphone.
+HTTP sur le réseau n’est pas sécurisé : n’y saisissez aucun vrai mot de passe
+ou renseignement sensible.
+
+Routes publiques : `/api/health`, `/api/public/bootstrap`,
+`/api/public/membership-requests`, `/api/public/registrations` et
+`/api/public/attendance`.
+
+Routes de gestion (session administrateur) :
+`/api/admin/users`, `/api/admin/members`, `/api/admin/events`,
+`/api/admin/membership-requests`, `/api/admin/registrations` et
+`/api/admin/attendance`.
+
+Plusieurs modules des applications ne sont pas encore migrés vers PostgreSQL.
+Le paiement ne peut pas être activé sans les identifiants et webhooks officiels
+du prestataire.
