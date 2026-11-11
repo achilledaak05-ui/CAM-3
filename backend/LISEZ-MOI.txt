@@ -41,13 +41,16 @@ Routes de gestion (session administrateur) :
 `/api/admin/membership-requests`, `/api/admin/registrations` et
 `/api/admin/attendance`.
 
+Routes d’authentification membre :
+`/api/member/auth/register`, `/api/member/auth/login`, `/api/member/auth/me`,
+`/api/member/auth/logout`,
 Routes réservées aux comptes membres connectés :
-`/api/member/auth/login`, `/api/member/auth/me`, `/api/member/auth/logout`,
 `/api/member/profile`, `/api/member/registrations` et `/api/member/attendance`.
 La liste des inscriptions et le pointage utilisent exclusivement l’identité
-de la session. Un administrateur peut créer un compte membre actif depuis
-Tableau de bord → Gérer les accès; il transmet les identifiants au membre par
-un canal sûr.
+de la session. L’inscription mobile crée immédiatement une fiche membre et un
+compte de connexion actif. La création de comptes dans Tableau de bord → Gérer
+les accès est réservée aux profils Responsable, Responsable financier et
+Auditeur; les comptes de direction restent séparés.
 
 Les requêtes API qui modifient des données doivent provenir de la même origine :
 le serveur vérifie `Origin` (ou `Referer`) et rejette les requêtes signalées

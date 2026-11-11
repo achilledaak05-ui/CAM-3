@@ -144,9 +144,9 @@
     var role = String(data.role || '').trim();
     var password = String(data.password || '');
     if (!identifiant || !nom || !role || !password) return { ok: false, message: 'Tous les champs obligatoires doivent être renseignés.' };
-    if (password.length < 6) return { ok: false, message: 'Le mot de passe doit contenir au moins 6 caractères.' };
-    if (!E.ROLES.some(function (r) { return r.id === role; }) || role === 'admin_general' || role === 'membre') {
-      return { ok: false, message: 'Rôle invalide pour un compte du tableau de bord.' };
+    if (password.length < 12) return { ok: false, message: 'Le mot de passe doit contenir au moins 12 caractères.' };
+    if (GENERAL_ROLES.indexOf(role) === -1) {
+      return { ok: false, message: 'Seuls les profils responsables peuvent être créés ici.' };
     }
     if (find(identifiant) || (email && find(email))) return { ok: false, message: 'Cet identifiant ou cet e-mail est déjà utilisé.' };
     var id = E.uid('usr'), salt = E.uid('salt');
@@ -243,15 +243,6 @@
     return remoteRequest('/api/admin/users', 'POST', data).then(function (user) {
       remoteUsers.push(user);
       return { ok: true, user: user, message: 'Compte créé inactif. Activez-le après vérification.' };
-    }).catch(function (error) { return { ok: false, message: error.message }; });
-  }
-  function createMemberAccountRemote(memberId, username, password) {
-    if (!backendMode) return Promise.resolve({ ok: false, message: 'Cette action exige le backend CAM.' });
-    return remoteRequest('/api/admin/members/' + encodeURIComponent(memberId) + '/account', 'POST', {
-      username: username,
-      password: password
-    }).then(function (account) {
-      return { ok: true, account: account, message: 'Compte membre créé. Remettez les identifiants au membre par un canal sûr.' };
     }).catch(function (error) { return { ok: false, message: error.message }; });
   }
   function setUserStatusRemote(id, status) {
@@ -362,7 +353,7 @@
     changePasswordRemote: changePasswordRemote, backendReady: backendReady,
     isBackendMode: function () { return backendMode; }, requireLogin: requireLogin,
     users: function () { return backendMode ? remoteUsers : E.list('users'); },
-    createUserRemote: createUserRemote, createMemberAccountRemote: createMemberAccountRemote,
+    createUserRemote: createUserRemote,
     setUserStatusRemote: setUserStatusRemote,
     reviewMembershipRequest: reviewMembershipRequest, saveRecordRemote: saveRecordRemote,
     deleteRecordRemote: deleteRecordRemote

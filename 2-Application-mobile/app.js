@@ -7,7 +7,8 @@
 var E=window.EGL, C=window.EGLCAM;
 function $(id){return document.getElementById(id)}
 function esc(s){return E.esc(s)}
-var ui={page:'accueil',mediaFavoris:[],member:null,memberProfile:null,memberRegistrations:[],memberAuthError:''};
+var ui={page:'accueil',mediaFavoris:[],member:null,memberProfile:null,memberRegistrations:[]};
+var navHistory=[];
 
 /* Liste des départements : on accepte les deux emplacements possibles */
 function departements(){
@@ -58,12 +59,24 @@ function renderFoot(){
 }
 $('foot').onclick=function(e){var b=e.target.closest('[data-go]');if(b)go(b.dataset.go)};
 $('hd-menu').onclick=function(){go('menu')};
+ $('hd-back').onclick=back;
 function go(p){
+  if(p===ui.page)return;
+  navHistory.push(ui.page);
+  if(navHistory.length>50)navHistory.shift();
+  showPage(p);
+}
+function back(){
+  if(!navHistory.length)return;
+  showPage(navHistory.pop());
+}
+function showPage(p){
   ui.page=p;
   ui.animatePage=true;
   var m=MENU_MAP[p],a=findAutre(p);
   $('hd-title').textContent=m?m.label:(p==='menu'?'Menu':(a?a.label:'CAM'));
   $('hd-church').textContent=SOUS_TITRES[p]||'CAM — Espace membres';
+  $('hd-back').disabled=navHistory.length===0;
   renderFoot();render();$('body').scrollTop=0;window.scrollTo(0,0);
 }
 function findAutre(id){return AUTRES.find(function(x){return x.id===id})}
@@ -161,9 +174,7 @@ function pageAccueil(){
     section('Prochains rendez-vous',
       (events.length?events.map(function(e){return '<div class="item"><div class="grow"><div class="t">'+esc(e.titre)+'</div><div class="s">'+esc(E.fmtDate(e.date))+(e.heure?' à '+esc(e.heure):'')+(e.lieu?' · '+esc(e.lieu):'')+'</div></div></div>'}).join(''):empty('Aucun événement à venir.')))+
     section('Mon espace membre',
-      ui.member
-        ?'<p class="mu">Connecté en tant que <b>'+esc(ui.member.prenom+' '+ui.member.nom)+'</b>.</p><button class="btn sm" data-go="membres">Voir mon profil</button>'
-        :'<p class="mu">Connectez-vous pour accéder à votre profil et vous inscrire aux événements.</p><button class="btn sm pri" data-go="membres">Se connecter</button>')+
+      '<p class="mu">Connecté en tant que <b>'+esc(ui.member.prenom+' '+ui.member.nom)+'</b>.</p><button class="btn sm" data-go="membres">Voir mon profil</button>')+
     section('Accès rapide','<div class="tiles">'+
       '<button class="tile" data-go="activites"><span class="ico">📅</span><b>Activités</b><small>S’inscrire à un culte</small></button>'+
       '<button class="tile" data-go="contributions"><span class="ico">💰</span><b>Contributions</b><small>Faire une offrande</small></button>'+
@@ -173,20 +184,6 @@ function pageAccueil(){
 }
 
 function pageMembres(){
-  if(!apiBase){
-    return section('Connexion membre',
-      '<p class="mu">La connexion sécurisée nécessite d’ouvrir cette application depuis le serveur CAM en HTTPS.</p>');
-  }
-  if(!ui.member){
-    return section('Connexion membre',
-      '<p class="mu">Connectez-vous avec les identifiants remis par l’administration. Seules vos propres informations seront affichées.</p>'+
-      '<form id="member-login-form">'+
-        '<div class="field"><label for="member-username">Identifiant</label><input id="member-username" autocomplete="username" required></div>'+
-        '<div class="field"><label for="member-password">Mot de passe</label><input id="member-password" type="password" autocomplete="current-password" required></div>'+
-        '<div class="btn-row"><button class="btn pri" type="submit">Se connecter</button></div>'+
-        '<p class="mu small" id="member-auth-message" role="alert"'+(ui.memberAuthError?'':' hidden')+'>'+esc(ui.memberAuthError)+'</p>'+
-      '</form>');
-  }
   if(!ui.memberProfile){
     return section('Mon espace membre',
       '<p class="mu">'+esc(ui.memberLoadError||'Chargement de votre profil…')+'</p>'+
@@ -252,7 +249,7 @@ function pageActivites(){
       (ev.length?ev.map(function(e){
         var registration=registrations.find(function(r){return r.eventId===e.id});
         return '<div class="item"><div class="grow"><div class="t">'+esc(e.titre)+'</div><div class="s">'+esc(e.type||'')+' · '+esc(E.fmtDate(e.date))+(e.heure?' à '+esc(e.heure):'')+(e.lieu?' · '+esc(e.lieu):'')+'</div></div>'+
-        '<div class="acts">'+(registration?'<span class="badge '+(registration.present?'ok':'warn')+'">'+(registration.present?'Présent':'Inscrit')+'</span>':'<button class="btn sm pri" data-inscrire="'+esc(e.id)+'">'+(ui.member?'S’inscrire':'Se connecter')+'</button>')+'</div></div>';
+        '<div class="acts">'+(registration?'<span class="badge '+(registration.present?'ok':'warn')+'">'+(registration.present?'Présent':'Inscrit')+'</span>':'<button class="btn sm pri" data-inscrire="'+esc(e.id)+'">S’inscrire</button>')+'</div></div>';
       }).join(''):empty('Aucun événement.')))+
     section('Détails des événements, lieux et horaires',
       ev.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Événement</th><th>Type</th><th>Date</th><th>Heure</th><th>Lieu</th></tr></thead><tbody>'+
@@ -261,7 +258,7 @@ function pageActivites(){
       '<div class="list">'+(registrations.length?registrations.slice(0,8).map(function(r){
         return '<div class="item"><div class="grow"><div class="t">'+esc(r.eventName)+'</div><div class="s">'+esc(E.fmtShort(r.registeredAt))+'</div></div>'+
           '<span class="badge '+(r.present?'ok':'warn')+'">'+(r.present?'Présent':'Inscrit')+'</span></div>';
-      }).join(''):empty(ui.member?'Vous n’êtes inscrit à aucun événement.':'Connectez-vous pour consulter vos inscriptions.'))+'</div>')+
+      }).join(''):empty('Vous n’êtes inscrit à aucun événement.'))+'</div>')+
     section('Gestion des équipes et des plannings',
       '<p class="mu">Les plannings par département sont consultables dans <b>Départements</b>.</p><button class="btn sm" data-go="departements">Voir les plannings</button>');
 }
@@ -270,7 +267,7 @@ function openRegistration(eventId){
   if($('registration-modal'))return;
   var event=E.find('events',eventId);
   if(!event){E.toast('Événement introuvable.');return}
-  if(!ui.member){E.toast('Connectez-vous pour vous inscrire.');go('membres');return}
+  if(!ui.member){window.location.replace('connexion.html');return}
   if(ui.memberRegistrations.some(function(registration){return registration.eventId===event.id})){
     E.toast('Vous êtes déjà inscrit à cet événement.');return;
   }
@@ -441,46 +438,6 @@ function bind(){
   var pf=$('pf-save');
   if(pf)pf.onclick=saveProfile;
 
-  var loginForm=$('member-login-form');
-  if(loginForm)loginForm.onsubmit=function(e){
-    e.preventDefault();
-    var submit=loginForm.querySelector('button[type="submit"]');
-    var message=$('member-auth-message');
-    submit.disabled=true;
-    ui.memberAuthError='';
-    apiRequest('/api/member/auth/login',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({
-        username:$('member-username').value,
-        password:$('member-password').value
-      })
-    }).then(function(result){
-      return loadMemberData(result.member);
-    }).then(function(){
-      ui.memberAuthError='';
-      E.toast('Connexion réussie.');
-      render();
-    }).catch(function(error){
-      if(error.status===401){
-        ui.member=null;
-        ui.memberProfile=null;
-        ui.memberRegistrations=[];
-        ui.memberAuthError=error.message||'Session membre expirée. Reconnectez-vous.';
-        render();
-      }else if(ui.member){
-        message.textContent=ui.memberLoadError||error.message||'Impossible de charger votre profil.';
-        message.hidden=false;
-        render();
-      }else{
-        ui.memberAuthError=error.message||'Identifiant ou mot de passe incorrect.';
-        message.textContent=ui.memberAuthError;
-        message.hidden=false;
-        submit.disabled=false;
-      }
-    });
-  };
-
   var memberLogout=$('member-logout');
   if(memberLogout)memberLogout.onclick=function(){
     memberLogout.disabled=true;
@@ -489,9 +446,8 @@ function bind(){
       ui.memberProfile=null;
       ui.memberRegistrations=[];
       ui.memberLoadError='';
-      ui.memberAuthError='';
       E.toast('Déconnexion réussie.');
-      render();
+      window.location.replace('connexion.html');
     }).catch(function(error){
       E.toast(error.message||'La déconnexion a échoué.');
       memberLogout.disabled=false;
@@ -513,32 +469,29 @@ function bind(){
 
 /* ---------- Démarrage ---------- */
 if(apiBase){
-  apiRequest('/api/public/bootstrap').then(function(data){
-    E.state.events=data.events||[];
-    return apiRequest('/api/member/auth/me').then(function(session){return session.member||null}).catch(function(error){
-      if(error.status!==401)throw error;
-      ui.memberAuthError=error.message||'Session membre expirée. Reconnectez-vous.';
+  apiRequest('/api/member/auth/me').then(function(session){
+    if(!session.member){
+      window.location.replace('connexion.html');
       return null;
-    });
+    }
+    return loadMemberData(session.member).then(function(){return session.member});
   }).then(function(member){
-    return member?loadMemberData(member):null;
+    if(!member)return null;
+    return apiRequest('/api/public/bootstrap').then(function(data){
+      E.state.events=data.events||[];
+    });
   }).then(function(){
+    if(!ui.member)return;
     renderFoot();render();
   }).catch(function(error){
     if(error.status===401){
-      ui.member=null;
-      ui.memberProfile=null;
-      ui.memberRegistrations=[];
-      ui.memberLoadError='';
-      ui.memberAuthError=error.message||'Session membre expirée. Reconnectez-vous.';
-      renderFoot();
-      render();
+      window.location.replace('connexion.html');
       return;
     }
     renderFoot();
     document.getElementById('body').innerHTML='<div class="card"><h2>Service indisponible</h2><p class="mu">'+esc(error.message||'Le serveur est injoignable. Réessayez plus tard.')+'</p></div>';
   });
 }else{
-  renderFoot();render();
+  window.location.replace('connexion.html');
 }
 })();

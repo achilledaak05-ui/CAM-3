@@ -163,6 +163,13 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: 'Trop de tentatives. Réessayez dans quelques minutes.' }
 });
+const memberRegistrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Trop de créations de compte. Réessayez dans quelques minutes.' }
+});
 const publicWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
@@ -170,60 +177,6 @@ const publicWriteLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: 'Trop de demandes depuis cette connexion. Réessayez plus tard.' }
 });
-app.post('/api/admin/members/:id/account', requireAdmin, async (req, res, next) => {
-  try {
-    const username = text(req.body?.username, 80);
-    const password = typeof req.body?.password === 'string'
-      ? req.body.password
-      : '';
-
-    if (!/^[a-zA-Z0-9._-]{3,80}$/.test(username)) {
-      return fail(res, 400, 'Identifiant invalide.');
-    }
-
-    if (password.length < 12) {
-      return fail(res, 400, 'Le mot de passe doit contenir au moins 12 caractères.');
-    }
-
-    const member = await pool.query(
-      `SELECT id FROM members
-       WHERE id = $1 AND status = 'actif'`,
-      [req.params.id]
-    );
-
-    if (!member.rowCount) {
-      return fail(res, 404, 'Membre actif introuvable.');
-    }
-
-    const id = randomUUID();
-    const passwordHash = await hashPassword(password);
-
-    await pool.query(
-      `INSERT INTO member_accounts
-       (id, member_id, username, password_hash, active)
-       VALUES ($1, $2, $3, $4, true)`,
-      [id, req.params.id, username, passwordHash]
-    );
-
-    await audit(req.session.user.id, 'Création compte membre', {
-      memberId: req.params.id,
-      accountId: id
-    });
-
-    res.status(201).json({
-      id,
-      memberId: req.params.id,
-      username,
-      statut: 'actif'
-    });
-  } catch (error) {
-    if (error.code === '23505') {
-      return fail(res, 409, 'Cet identifiant ou ce membre possède déjà un compte.');
-    }
-    next(error);
-  }
-});
-
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -287,7 +240,74 @@ app.post('/api/auth/logout', requireAuth, async (req, res, next) => {
     next(error);
   }
 });
-// CONNEXION DES MEMBRES
+// INSCRIPTION ET CONNEXION DES MEMBRES
+app.post('/api/member/auth/register', memberRegistrationLimiter, async (req, res, next) => {
+  try {
+    const username = text(req.body?.username, 80);
+    const firstNames = text(req.body?.prenom, 150);
+    const lastName = text(req.body?.nom, 100);
+    const phone = text(req.body?.tel, 40);
+    const email = text(req.body?.email, 254);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!/^[a-zA-Z0-9._-]{3,80}$/.test(username)) {
+      return fail(res, 400, 'Identifiant invalide : utilisez 3 à 80 lettres, chiffres, points, tirets ou tirets bas.');
+    }
+    if (!firstNames || !lastName || phone.replace(/\D/g, '').length < 6) {
+      return fail(res, 400, 'Nom, prénoms et téléphone valide sont obligatoires.');
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return fail(res, 400, 'Adresse e-mail invalide.');
+    }
+    if (password.length < 12) {
+      return fail(res, 400, 'Le mot de passe doit contenir au moins 12 caractères.');
+    }
+
+    const memberId = randomUUID();
+    const accountId = randomUUID();
+    const passwordHash = await hashPassword(password);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO members
+         (id, last_name, first_names, phone, email, status)
+         VALUES ($1, $2, $3, $4, $5, 'actif')`,
+        [memberId, lastName, firstNames, phone, email]
+      );
+      await client.query(
+        `INSERT INTO member_accounts
+         (id, member_id, username, password_hash, active)
+         VALUES ($1, $2, $3, $4, true)`,
+        [accountId, memberId, username, passwordHash]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    await new Promise((resolve, reject) =>
+      req.session.regenerate(error => error ? reject(error) : resolve())
+    );
+    req.session.member = {
+      id: accountId,
+      memberId,
+      username,
+      prenom: firstNames,
+      nom: lastName
+    };
+    res.status(201).json({ member: req.session.member });
+  } catch (error) {
+    if (error.code === '23505') {
+      return fail(res, 409, 'Cet identifiant est déjà utilisé.');
+    }
+    next(error);
+  }
+});
+
 app.post('/api/member/auth/login', loginLimiter, async (req, res, next) => {
   try {
     const username = text(req.body?.username, 80);
@@ -477,9 +497,9 @@ app.post('/api/admin/users', requireAdmin, async (req, res, next) => {
     const username = text(req.body?.identifiant, 80);
     const role = text(req.body?.role, 40);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const roles = ['pasteur', 'assistante', 'tresorier', 'responsable', 'resp_financier', 'auditeur'];
+    const roles = ['responsable', 'resp_financier', 'auditeur'];
     if (!/^[a-zA-Z0-9._-]{3,80}$/.test(username) || !roles.includes(role) || password.length < 12) {
-      return fail(res, 400, 'Identifiant, rôle autorisé et mot de passe d’au moins 12 caractères requis.');
+      return fail(res, 400, 'Identifiant, rôle de responsable autorisé et mot de passe d’au moins 12 caractères requis.');
     }
     const id = randomUUID();
     const passwordHash = await hashPassword(password);

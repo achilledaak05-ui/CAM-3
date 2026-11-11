@@ -40,11 +40,13 @@ Accès par rôle :
 - Responsable, Responsable financier et Auditeur : événements, départements,
   préparation du culte, programmes, comptes rendus et ressources. Les modules
   réservés et financiers sont masqués et refusés lors de la navigation directe.
-- L'administrateur crée les comptes dans « Comptes & accès ». Un nouveau compte
-  est inactif jusqu'à ce que l'administrateur l'active. Les comptes existants
-  non administrateurs sont également désactivés lors de la première mise à jour
-  pour être vérifiés et activés par l'administrateur. Le rôle Membre n'ouvre pas
-  le tableau de bord; les membres utilisent l'application mobile.
+- L'administrateur crée dans « Comptes & accès » les comptes Responsable,
+  Responsable financier et Auditeur. Un nouveau compte est inactif jusqu'à ce
+  que l'administrateur l'active. Les comptes existants non administrateurs sont
+  également désactivés lors de la première mise à jour pour être vérifiés et
+  activés par l'administrateur. Les comptes de direction sont gérés séparément.
+  Le rôle Membre n'ouvre pas le tableau de bord; les membres utilisent
+  l'application mobile.
 
 Les sessions et routes administrateur du backend sont protégées côté serveur.
 Les modules qui n'ont pas encore été migrés vers l'API restent locaux et ne
@@ -55,13 +57,13 @@ la date, l'heure, le type, le moyen de paiement / la destination, le montant,
 les frais, le montant net, le statut et la référence prestataire. L'export
 reprend ces mêmes champs.
 
-La page de connexion accepte les demandes d'inscription comme membre. Ces
-demandes restent en attente jusqu'à leur traitement par l'administrateur depuis
-« Comptes & accès »; l'approbation crée une fiche membre, pas un compte de
-connexion. L'administrateur crée ensuite l'accès de cette personne dans
-« Gérer les accès » en choisissant un identifiant et un mot de passe initial
-d'au moins 12 caractères, puis transmet les identifiants par un canal sûr.
-Avec le backend, demandes, fiches et comptes membres sont stockés dans PostgreSQL.
+Les demandes d'inscription comme membre envoyées depuis la page de connexion
+du tableau de bord restent en attente jusqu'à leur traitement par
+l'administrateur; leur approbation crée une fiche membre. Pour accéder à
+l'application mobile, un membre peut créer immédiatement son propre compte
+depuis `../2-Application-mobile/connexion.html`. Ce compte mobile est distinct
+d'un compte responsable du tableau de bord. Avec le backend, demandes, fiches
+et comptes membres sont stockés dans PostgreSQL.
 
 Le menu « Présences » liste les inscriptions aux événements effectuées depuis
 l'application mobile. L'administrateur peut marquer les inscrits présents,
