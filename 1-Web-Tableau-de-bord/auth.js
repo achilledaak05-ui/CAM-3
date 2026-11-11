@@ -245,6 +245,15 @@
       return { ok: true, user: user, message: 'Compte créé inactif. Activez-le après vérification.' };
     }).catch(function (error) { return { ok: false, message: error.message }; });
   }
+  function createMemberAccountRemote(memberId, username, password) {
+    if (!backendMode) return Promise.resolve({ ok: false, message: 'Cette action exige le backend CAM.' });
+    return remoteRequest('/api/admin/members/' + encodeURIComponent(memberId) + '/account', 'POST', {
+      username: username,
+      password: password
+    }).then(function (account) {
+      return { ok: true, account: account, message: 'Compte membre créé. Remettez les identifiants au membre par un canal sûr.' };
+    }).catch(function (error) { return { ok: false, message: error.message }; });
+  }
   function setUserStatusRemote(id, status) {
     if (!backendMode) return Promise.resolve(setUserStatus(id, status));
     return remoteRequest('/api/admin/users/' + encodeURIComponent(id) + '/activation', 'PATCH', { active: status === 'actif' })
@@ -353,7 +362,8 @@
     changePasswordRemote: changePasswordRemote, backendReady: backendReady,
     isBackendMode: function () { return backendMode; }, requireLogin: requireLogin,
     users: function () { return backendMode ? remoteUsers : E.list('users'); },
-    createUserRemote: createUserRemote, setUserStatusRemote: setUserStatusRemote,
+    createUserRemote: createUserRemote, createMemberAccountRemote: createMemberAccountRemote,
+    setUserStatusRemote: setUserStatusRemote,
     reviewMembershipRequest: reviewMembershipRequest, saveRecordRemote: saveRecordRemote,
     deleteRecordRemote: deleteRecordRemote
   };

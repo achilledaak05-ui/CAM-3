@@ -726,6 +726,7 @@ function pageBaseCAM(){
 function pageAccesCAM(){
   var U=E.list('users');
   var pendingRequests=E.list('membership_requests').filter(function(request){return request.statut==='en attente'});
+  var activeMembers=E.list('members').filter(function(member){return String(member.statut||'').toLowerCase()==='actif'});
   return head('Gérer les accès','Comptes, Fichiers des applications, rôles et droits de l’espace CAM.')+
     (A.isAdmin()?card('Demandes d’inscription de membres',
       '<p class="mu small">Une demande approuvée crée une fiche membre, sans compte de connexion.</p>'+
@@ -737,6 +738,19 @@ function pageAccesCAM(){
           '<button class="btn sm danger" data-membership-action="reject" data-id="'+esc(request.id)+'">Refuser</button>'
         ];
       }))) : '')+
+    (A.isAdmin()&&A.isBackendMode()?card('Créer un accès à l’espace membre',
+      '<p class="mu small">Le compte est actif dès sa création. Transmettez l’identifiant et le mot de passe au membre par un canal sûr.</p>'+
+      (activeMembers.length?
+        '<form id="member-account-form"><div class="grid g2">'+
+          '<div class="field"><label for="member-account-member">Membre actif *</label><select id="member-account-member" required>'+
+            '<option value="">— Choisir un membre —</option>'+
+            activeMembers.map(function(member){return '<option value="'+esc(member.id)+'">'+esc(E.fullName(member))+'</option>'}).join('')+
+          '</select></div>'+
+          '<div class="field"><label for="member-account-username">Identifiant (3 à 80 caractères) *</label><input id="member-account-username" pattern="[A-Za-z0-9._-]{3,80}" autocomplete="off" required></div>'+
+          '<div class="field"><label for="member-account-password">Mot de passe initial (12 caractères minimum) *</label><input id="member-account-password" type="password" minlength="12" autocomplete="new-password" required></div>'+
+        '</div><div class="btn-row"><button class="btn pri" type="submit">Créer le compte membre</button></div>'+
+        '<p class="mu small" id="member-account-message" role="status" hidden></p></form>'
+        :'<p class="mu">Aucun membre actif auquel attribuer un accès.</p>')):'')+
     (A.isAdmin()?card('Créer un compte — inactif jusqu’à activation',
       '<form id="user-add-form"><div class="grid g2">'+
       '<div class="field"><label for="user-identifiant">Identifiant *</label><input id="user-identifiant" required autocomplete="off"></div>'+
@@ -845,6 +859,25 @@ window.addEventListener('storage',function(e){
   if(e.key===E.KEY)location.reload();
 });
 function bindPage(){
+  var memberAccountForm=$('member-account-form');
+  if(memberAccountForm)memberAccountForm.onsubmit=function(e){
+    e.preventDefault();
+    var submit=memberAccountForm.querySelector('button[type="submit"]');
+    var message=$('member-account-message');
+    submit.disabled=true;
+    A.createMemberAccountRemote(
+      $('member-account-member').value,
+      $('member-account-username').value,
+      $('member-account-password').value
+    ).then(function(result){
+      message.textContent=result.message;
+      message.hidden=false;
+      if(result.ok)memberAccountForm.reset();
+    }).finally(function(){
+      if(submit.isConnected)submit.disabled=false;
+    });
+  };
+
   var userForm=$('user-add-form');
   if(userForm)userForm.onsubmit=function(e){
     e.preventDefault();

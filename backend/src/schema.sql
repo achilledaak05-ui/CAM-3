@@ -24,6 +24,22 @@ CREATE TABLE IF NOT EXISTS members (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+
+CREATE TABLE IF NOT EXISTS member_accounts (
+  id text PRIMARY KEY,
+  member_id text NOT NULL UNIQUE
+    REFERENCES members(id) ON DELETE CASCADE,
+  username text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  active boolean NOT NULL DEFAULT true,
+  last_login timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS member_accounts_username_lower_unique
+  ON member_accounts (lower(username));
+
+
 CREATE TABLE IF NOT EXISTS membership_requests (
   id text PRIMARY KEY,
   last_name text NOT NULL,

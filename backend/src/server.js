@@ -17,8 +17,9 @@ const isProduction = process.env.NODE_ENV === 'production';
 const sessionSecret = process.env.SESSION_SECRET || '';
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PgSession = connectPgSimple(session);
+const sessionCookieName = isProduction ? '__Host-cam.sid' : 'cam.sid';
 
-if (sessionSecret.length < 32) {
+if (Buffer.byteLength(sessionSecret, 'utf8') < 32) {
   throw new Error('SESSION_SECRET doit contenir au moins 32 caractères (voir backend/.env.example).');
 }
 
@@ -28,7 +29,7 @@ app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false 
 app.use(express.json({ limit: '32kb' }));
 app.use(session({
   store: new PgSession({ pool, createTableIfMissing: true, tableName: 'user_sessions' }),
-  name: 'cam.sid',
+  name: sessionCookieName,
   secret: sessionSecret,
   resave: false,
   saveUninitialized: false,
@@ -36,6 +37,7 @@ app.use(session({
     httpOnly: true,
     secure: isProduction,
     sameSite: 'lax',
+    path: '/',
     maxAge: 8 * 60 * 60 * 1000
   }
 }));
@@ -43,6 +45,26 @@ app.use(session({
 function fail(res, status, message) {
   return res.status(status).json({ message });
 }
+
+function requireSameOriginMutation(req, res, next) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if (req.get('sec-fetch-site') === 'cross-site') {
+    return fail(res, 403, 'Requête inter-origine refusée.');
+  }
+
+  const source = req.get('origin') || req.get('referer');
+  if (!source) return fail(res, 403, 'Origine de la requête manquante.');
+  try {
+    const sourceOrigin = new URL(source).origin;
+    const expectedOrigin = new URL(`${req.protocol}://${req.get('host')}`).origin;
+    if (sourceOrigin !== expectedOrigin) return fail(res, 403, 'Requête inter-origine refusée.');
+  } catch {
+    return fail(res, 403, 'Origine de la requête invalide.');
+  }
+  next();
+}
+
+app.use('/api', requireSameOriginMutation);
 
 function text(value, maxLength = 200) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
@@ -70,11 +92,53 @@ async function requireAuth(req, res, next) {
       username: result.rows[0].username,
       role: result.rows[0].role
     };
+
     next();
   } catch (error) {
     next(error);
   }
 }
+
+async function requireMember(req, res, next) {
+  if (!req.session?.member?.id) {
+    return fail(res, 401, 'Connexion membre requise.');
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT ma.id, ma.username, m.id AS member_id,
+              m.first_names, m.last_name
+       FROM member_accounts ma
+       JOIN members m ON m.id = ma.member_id
+       WHERE ma.id = $1
+         AND ma.active = true
+         AND m.status = 'actif'`,
+      [req.session.member.id]
+    );
+
+    if (!result.rowCount) {
+      await new Promise((resolve) =>
+        req.session.destroy(() => resolve())
+      );
+      return fail(res, 401, 'Compte membre désactivé.');
+    }
+
+    const account = result.rows[0];
+
+    req.session.member = {
+      id: account.id,
+      memberId: account.member_id,
+      username: account.username,
+      prenom: account.first_names,
+      nom: account.last_name
+    };
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
 
 function requireAdmin(req, res, next) {
   return requireAuth(req, res, (error) => {
@@ -105,6 +169,59 @@ const publicWriteLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Trop de demandes depuis cette connexion. Réessayez plus tard.' }
+});
+app.post('/api/admin/members/:id/account', requireAdmin, async (req, res, next) => {
+  try {
+    const username = text(req.body?.username, 80);
+    const password = typeof req.body?.password === 'string'
+      ? req.body.password
+      : '';
+
+    if (!/^[a-zA-Z0-9._-]{3,80}$/.test(username)) {
+      return fail(res, 400, 'Identifiant invalide.');
+    }
+
+    if (password.length < 12) {
+      return fail(res, 400, 'Le mot de passe doit contenir au moins 12 caractères.');
+    }
+
+    const member = await pool.query(
+      `SELECT id FROM members
+       WHERE id = $1 AND status = 'actif'`,
+      [req.params.id]
+    );
+
+    if (!member.rowCount) {
+      return fail(res, 404, 'Membre actif introuvable.');
+    }
+
+    const id = randomUUID();
+    const passwordHash = await hashPassword(password);
+
+    await pool.query(
+      `INSERT INTO member_accounts
+       (id, member_id, username, password_hash, active)
+       VALUES ($1, $2, $3, $4, true)`,
+      [id, req.params.id, username, passwordHash]
+    );
+
+    await audit(req.session.user.id, 'Création compte membre', {
+      memberId: req.params.id,
+      accountId: id
+    });
+
+    res.status(201).json({
+      id,
+      memberId: req.params.id,
+      username,
+      statut: 'actif'
+    });
+  } catch (error) {
+    if (error.code === '23505') {
+      return fail(res, 409, 'Cet identifiant ou ce membre possède déjà un compte.');
+    }
+    next(error);
+  }
 });
 
 app.get('/api/health', async (_req, res) => {
@@ -164,8 +281,179 @@ app.post('/api/auth/logout', requireAuth, async (req, res, next) => {
     const actorId = req.session.user.id;
     await audit(actorId, 'Déconnexion', {});
     await new Promise((resolve, reject) => req.session.destroy((error) => error ? reject(error) : resolve()));
-    res.clearCookie('cam.sid', { httpOnly: true, sameSite: 'lax', secure: isProduction });
+    res.clearCookie(sessionCookieName, { httpOnly: true, sameSite: 'lax', secure: isProduction, path: '/' });
     res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+// CONNEXION DES MEMBRES
+app.post('/api/member/auth/login', loginLimiter, async (req, res, next) => {
+  try {
+    const username = text(req.body?.username, 80);
+    const password = typeof req.body?.password === 'string'
+      ? req.body.password
+      : '';
+
+    if (!username || !password) {
+      return fail(res, 400, 'Identifiant et mot de passe requis.');
+    }
+
+    const result = await pool.query(
+      `SELECT ma.id, ma.username, ma.password_hash,
+              m.id AS member_id, m.first_names, m.last_name
+       FROM member_accounts ma
+       JOIN members m ON m.id = ma.member_id
+       WHERE lower(ma.username) = lower($1)
+         AND ma.active = true
+         AND m.status = 'actif'`,
+      [username]
+    );
+
+    const account = result.rows[0];
+
+    if (!account || !(await verifyPassword(password, account.password_hash))) {
+      return fail(res, 401, 'Identifiant ou mot de passe incorrect.');
+    }
+
+    await new Promise((resolve, reject) =>
+      req.session.regenerate(error => error ? reject(error) : resolve())
+    );
+
+    req.session.member = {
+      id: account.id,
+      memberId: account.member_id,
+      username: account.username,
+      prenom: account.first_names,
+      nom: account.last_name
+    };
+
+    await pool.query(
+      'UPDATE member_accounts SET last_login = now() WHERE id = $1',
+      [account.id]
+    );
+
+    res.json({ member: req.session.member });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PROFIL DU MEMBRE CONNECTÉ
+app.get('/api/member/auth/me', (req, res, next) => {
+  if (!req.session?.member?.id) return res.json({ member: null });
+  return requireMember(req, res, () => {
+    res.json({ member: req.session.member });
+  });
+});
+
+// DÉCONNEXION DU MEMBRE
+app.post('/api/member/auth/logout', requireMember, async (req, res, next) => {
+  try {
+    await new Promise((resolve, reject) =>
+      req.session.destroy(error => error ? reject(error) : resolve())
+    );
+
+    res.clearCookie(sessionCookieName, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProduction,
+      path: '/'
+    });
+
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---------- PROFIL PERSONNEL DU MEMBRE ----------
+
+app.get('/api/member/profile', requireMember, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT
+         id,
+         first_names AS prenom,
+         last_name AS nom,
+         phone AS tel,
+         email,
+         department AS departement,
+         birth_date::text AS naissance
+       FROM members
+       WHERE id = $1 AND status = 'actif'`,
+      [req.session.member.memberId]
+    );
+
+    if (!result.rowCount) {
+      return fail(res, 404, 'Profil membre introuvable.');
+    }
+
+    res.json({ profile: result.rows[0] });
+  } catch (error) {
+    next(error);
+  }
+});
+
+
+app.patch('/api/member/profile', requireMember, async (req, res, next) => {
+  try {
+    const prenom = text(req.body?.prenom, 120);
+    const nom = text(req.body?.nom, 120);
+    const tel = text(req.body?.tel, 40);
+    const email = text(req.body?.email, 180);
+    const departement = text(req.body?.departement, 120);
+    const naissance = text(req.body?.naissance, 10);
+
+    if (!prenom || !nom) {
+      return fail(res, 400, 'Les prénoms et le nom sont obligatoires.');
+    }
+
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return fail(res, 400, 'Adresse e-mail invalide.');
+    }
+
+    if (naissance && !/^\d{4}-\d{2}-\d{2}$/.test(naissance)) {
+      return fail(res, 400, 'Date de naissance invalide.');
+    }
+
+    const result = await pool.query(
+      `UPDATE members
+       SET first_names = $1,
+           last_name = $2,
+           phone = $3,
+           email = $4,
+           department = $5,
+           birth_date = $6::date
+       WHERE id = $7 AND status = 'actif'
+       RETURNING
+         id,
+         first_names AS prenom,
+         last_name AS nom,
+         phone AS tel,
+         email,
+         department AS departement,
+         birth_date::text AS naissance`,
+      [
+        prenom,
+        nom,
+        tel,
+        email,
+        departement,
+        naissance || null,
+        req.session.member.memberId
+      ]
+    );
+
+    if (!result.rowCount) {
+      return fail(res, 404, 'Profil membre introuvable.');
+    }
+
+    res.json({
+      message: 'Profil mis à jour.',
+      profile: result.rows[0]
+    });
+
   } catch (error) {
     next(error);
   }
@@ -228,13 +516,16 @@ app.patch('/api/admin/users/:id/activation', requireAdmin, async (req, res, next
 
 app.get('/api/public/bootstrap', async (_req, res, next) => {
   try {
-    const [events, members] = await Promise.all([
-      pool.query(`SELECT id, title AS titre, event_type AS type, event_date::text AS date,
-        event_time AS heure, venue AS lieu FROM events WHERE active = true ORDER BY event_date, event_time`),
-      pool.query(`SELECT id, first_names AS prenom, last_name AS nom, department AS departement
-        FROM members WHERE status = 'actif' ORDER BY last_name, first_names`)
-    ]);
-    res.json({ events: events.rows, members: members.rows });
+    const events = await pool.query(
+      `SELECT id, title AS titre, event_type AS type,
+              event_date::text AS date, event_time AS heure,
+              venue AS lieu
+       FROM events
+       WHERE active = true
+       ORDER BY event_date, event_time`
+    );
+
+    res.json({ events: events.rows });
   } catch (error) {
     next(error);
   }
@@ -500,39 +791,65 @@ app.patch('/api/admin/membership-requests/:id', requireAdmin, async (req, res, n
   }
 });
 
+app.post('/api/member/attendance', requireMember, publicWriteLimiter, async (req, res, next) => {
+  try {
+    const eventId = text(req.body?.eventId, 80);
+    if (!eventId) return fail(res, 400, 'Événement requis.');
+    const event = await pool.query('SELECT id FROM events WHERE id = $1 AND active = true', [eventId]);
+    if (!event.rowCount) return fail(res, 404, 'Événement introuvable ou fermé.');
+    const memberId = req.session.member.memberId;
+    const registration = await pool.query(
+      `UPDATE event_registrations SET present_at = COALESCE(present_at, now())
+       WHERE event_id = $1 AND member_id = $2
+       RETURNING id, present_at AS "presentAt"`,
+      [eventId, memberId]
+    );
+    if (registration.rowCount) {
+      await audit(null, 'Présence membre déclarée', { eventId, memberId });
+      return res.json({
+        id: registration.rows[0].id,
+        statut: 'présence enregistrée',
+        presentAt: registration.rows[0].presentAt
+      });
+    }
+
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO attendance (id, event_id, member_id, category)
+       VALUES ($1, $2, $3, 'Membre')`,
+      [id, eventId, memberId]
+    );
+    await audit(null, 'Présence membre déclarée', { eventId, memberId });
+    res.status(201).json({ id, statut: 'présence enregistrée' });
+  } catch (error) {
+    if (error.code === '23505') return fail(res, 409, 'Cette présence est déjà enregistrée pour cet événement.');
+    next(error);
+  }
+});
+
 app.post('/api/public/attendance', publicWriteLimiter, async (req, res, next) => {
   try {
     const eventId = text(req.body?.eventId, 80);
     const category = req.body?.category;
-    const memberId = text(req.body?.memberId, 80);
     const guestLastName = text(req.body?.nom, 100);
     const guestFirstNames = text(req.body?.prenom, 150);
     const phone = text(req.body?.tel, 40);
     const email = text(req.body?.email, 254);
     const address = text(req.body?.adresse, 250);
-    if (!eventId || (category !== 'Membre' && category !== 'Invité(e)')) return fail(res, 400, 'Événement et type de participant requis.');
-    if (category === 'Invité(e)' && (!guestLastName || !guestFirstNames || phone.replace(/\D/g, '').length < 6)) {
+    if (category === 'Membre') return fail(res, 401, 'Connectez-vous à votre compte membre pour déclarer votre présence.');
+    if (!eventId || category !== 'Invité(e)') return fail(res, 400, 'Événement et type de participant requis.');
+    if (!guestLastName || !guestFirstNames || phone.replace(/\D/g, '').length < 6) {
       return fail(res, 400, 'Nom, prénoms et téléphone valide sont obligatoires pour un invité.');
     }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'Adresse e-mail invalide.');
     const event = await pool.query('SELECT id FROM events WHERE id = $1 AND active = true', [eventId]);
     if (!event.rowCount) return fail(res, 404, 'Événement introuvable ou fermé.');
-    if (category === 'Membre') {
-      const member = await pool.query(`SELECT id FROM members WHERE id = $1 AND status = 'actif'`, [memberId]);
-      if (!member.rowCount) return fail(res, 404, 'Membre introuvable.');
-      const registration = await pool.query(
-        `UPDATE event_registrations SET present_at = COALESCE(present_at, now())
-         WHERE event_id = $1 AND member_id = $2 RETURNING id`,
-        [eventId, memberId]
-      );
-      if (registration.rowCount) return res.status(200).json({ id: registration.rows[0].id, statut: 'présence enregistrée' });
-    }
     const id = randomUUID();
     await pool.query(
       `INSERT INTO attendance (id, event_id, member_id, category, guest_last_name,
         guest_first_names, phone, email, address)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [id, eventId, category === 'Membre' ? memberId : null, category,
+      [id, eventId, null, category,
         guestLastName, guestFirstNames, phone, email, address]
     );
     res.status(201).json({ id, statut: 'présence enregistrée' });
@@ -542,23 +859,71 @@ app.post('/api/public/attendance', publicWriteLimiter, async (req, res, next) =>
   }
 });
 
-app.post('/api/public/registrations', publicWriteLimiter, async (req, res, next) => {
+app.get('/api/member/registrations', requireMember, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id,
+              r.event_id AS "eventId",
+              e.title AS "eventName",
+              e.event_type AS type,
+              e.event_date::text AS date,
+              e.event_time AS heure,
+              e.venue AS lieu,
+              r.registered_at AS "registeredAt",
+              r.present_at AS "presentAt"
+       FROM event_registrations r
+       JOIN events e ON e.id = r.event_id
+       WHERE r.member_id = $1
+       ORDER BY r.registered_at DESC`,
+      [req.session.member.memberId]
+    );
+    res.json({
+      registrations: result.rows.map(registration => ({
+        ...registration,
+        present: Boolean(registration.presentAt)
+      }))
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/member/registrations', requireMember, publicWriteLimiter, async (req, res, next) => {
   try {
     const eventId = text(req.body?.eventId, 80);
-    const memberId = text(req.body?.memberId, 80);
-    if (!eventId || !memberId) return fail(res, 400, 'Événement et membre requis.');
-    const event = await pool.query('SELECT id FROM events WHERE id = $1 AND active = true', [eventId]);
-    if (!event.rowCount) return fail(res, 404, 'Événement introuvable ou fermé.');
-    const member = await pool.query(`SELECT id FROM members WHERE id = $1 AND status = 'actif'`, [memberId]);
-    if (!member.rowCount) return fail(res, 404, 'Membre introuvable.');
+    const memberId = req.session.member.memberId;
+
+    if (!eventId) {
+      return fail(res, 400, 'Événement requis.');
+    }
+
+    const event = await pool.query(
+      'SELECT id FROM events WHERE id = $1 AND active = true',
+      [eventId]
+    );
+
+    if (!event.rowCount) {
+      return fail(res, 404, 'Événement introuvable ou fermé.');
+    }
+
     const id = randomUUID();
+
     await pool.query(
-      'INSERT INTO event_registrations (id, event_id, member_id) VALUES ($1, $2, $3)',
+      `INSERT INTO event_registrations (id, event_id, member_id)
+       VALUES ($1, $2, $3)`,
       [id, eventId, memberId]
     );
-    res.status(201).json({ id, statut: 'inscription enregistrée' });
+
+    res.status(201).json({
+      id,
+      statut: 'inscription enregistrée'
+    });
+
   } catch (error) {
-    if (error.code === '23505') return fail(res, 409, 'Ce membre est déjà inscrit à cet événement.');
+    if (error.code === '23505') {
+      return fail(res, 409, 'Vous êtes déjà inscrit à cet événement.');
+    }
+
     next(error);
   }
 });

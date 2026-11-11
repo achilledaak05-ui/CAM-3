@@ -20,15 +20,16 @@ n'active pas l'authentification serveur.
 Essai des présences par QR :
 - Depuis le tableau de bord, ouvrir « QR Code permanent », puis générer le QR
   de présence. Il mène à presence.html; la personne choisit ensuite l’événement.
-- Le membre recherche son nom; seuls les noms correspondant à sa saisie sont
-  affichés. L’invité renseigne son nom, ses prénoms et son téléphone (obligatoires),
-  ainsi que son e-mail et son adresse (facultatifs).
+- Un membre doit se connecter à son compte; le serveur associe le pointage au
+  membre de la session et n’accepte pas un identifiant de membre fourni par le navigateur.
+  L’invité renseigne son nom, ses prénoms et son téléphone (obligatoires), ainsi
+  que son e-mail et son adresse (facultatifs).
 - La présence est pointée immédiatement et apparaît dans le tableau de bord.
   Les doublons sont refusés pour un même membre/événement ou un même numéro
   d’invité/événement.
-- Avec le backend actif, la page charge les événements et les membres depuis
-  PostgreSQL et écrit les pointages dans la base partagée. Le QR doit pointer
-  vers une adresse réseau accessible par les téléphones.
+- Avec le backend actif, la page charge les événements depuis PostgreSQL et
+  écrit les pointages dans la base partagée sans publier l’annuaire des membres.
+  Le QR doit pointer vers une adresse réseau accessible par les téléphones.
 
 Le tableau de bord affiche les indicateurs calculés à partir des données
 enregistrées. Aucune valeur financière fictive n'est affichée.
@@ -57,7 +58,10 @@ reprend ces mêmes champs.
 La page de connexion accepte les demandes d'inscription comme membre. Ces
 demandes restent en attente jusqu'à leur traitement par l'administrateur depuis
 « Comptes & accès »; l'approbation crée une fiche membre, pas un compte de
-connexion. Avec le backend, demandes et fiches sont stockées dans PostgreSQL.
+connexion. L'administrateur crée ensuite l'accès de cette personne dans
+« Gérer les accès » en choisissant un identifiant et un mot de passe initial
+d'au moins 12 caractères, puis transmet les identifiants par un canal sûr.
+Avec le backend, demandes, fiches et comptes membres sont stockés dans PostgreSQL.
 
 Le menu « Présences » liste les inscriptions aux événements effectuées depuis
 l'application mobile. L'administrateur peut marquer les inscrits présents,

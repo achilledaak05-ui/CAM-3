@@ -22,9 +22,6 @@
   .presence-result{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface2)}
   .presence-error{margin-top:14px;padding:12px;border-radius:var(--radius-sm);font-size:.86em;background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);color:#ffb3b3}
   .presence-success{margin-top:14px;padding:12px;border-radius:var(--radius-sm);font-size:.9em;background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid var(--ok);color:var(--ok)}
-  .member-results{display:grid;gap:8px;margin-top:10px}
-  .member-result{display:block;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface2);color:var(--text);text-align:left;cursor:pointer}
-  .member-result:hover,.member-result:focus{border-color:var(--accent)}
   .presence-footer{margin:18px 0 0;text-align:center;color:var(--muted);font-size:.76em}
   @media(max-width:420px){.choice-grid{grid-template-columns:1fr}}
 </style>
@@ -38,7 +35,7 @@
       <div><b id="church-name">CAM</b><small>Enregistrement des présences</small></div>
     </div>
     <h1 id="presence-title">Bienvenue</h1>
-    <p class="intro">Choisissez l’événement, puis indiquez si vous êtes membre ou invité.</p>
+    <p class="intro">Choisissez l’événement, puis connectez-vous pour déclarer votre présence ou inscrivez-vous comme invité.</p>
     <div class="field">
       <label for="presence-event">Événement</label>
       <select id="presence-event" required>
@@ -49,24 +46,25 @@
     <section id="presence-choice" hidden>
       <h2>Vous êtes…</h2>
       <div class="choice-grid">
-        <button class="btn choice" type="button" data-kind="member"><span class="ico">👥</span><b>Membre de l’église</b><small>Recherchez votre nom</small></button>
+        <button class="btn choice" type="button" data-kind="member"><span class="ico">👥</span><b>Membre de l’église</b><small>Connectez-vous à votre compte</small></button>
         <button class="btn choice" type="button" data-kind="guest"><span class="ico">👋</span><b>Invité(e)</b><small>Remplissez le formulaire de visite</small></button>
       </div>
     </section>
     <section id="member-panel" hidden>
       <hr>
-      <h2>Rechercher votre nom</h2>
-      <p class="mu small">Saisissez votre nom ou vos prénoms. Seuls les résultats correspondants apparaîtront.</p>
-      <div class="field">
-        <label for="member-search">Nom et prénoms</label>
-        <input id="member-search" type="search" autocomplete="off" placeholder="Commencez à écrire votre nom" aria-controls="member-results">
+      <h2>Connexion membre</h2>
+      <p class="mu small">Après connexion, le pointage est associé à votre propre compte; aucun autre membre ne peut être sélectionné.</p>
+      <form id="member-login-form">
+        <div class="field"><label for="member-username">Identifiant</label><input id="member-username" autocomplete="username" required></div>
+        <div class="field"><label for="member-password">Mot de passe</label><input id="member-password" type="password" autocomplete="current-password" required></div>
+        <button class="btn pri" id="member-login-submit" type="submit">Se connecter</button>
+      </form>
+      <div class="presence-result" id="member-account" hidden></div>
+      <div class="btn-row" id="member-actions" hidden>
+        <button class="btn pri" id="member-submit" type="button">✅ Marquer ma présence</button>
+        <button class="btn" id="member-logout" type="button">Déconnexion</button>
       </div>
-      <div class="member-results" id="member-results" role="listbox" aria-label="Résultats des membres"></div>
-      <div class="presence-result" id="member-selected" hidden></div>
-      <div class="btn-row">
-        <button class="btn pri" id="member-submit" type="button" disabled>✅ Marquer ma présence</button>
-        <button class="btn" type="button" data-back>Retour</button>
-      </div>
+      <button class="btn" type="button" data-back style="margin-top:12px">Retour</button>
     </section>
     <section id="guest-panel" hidden>
       <hr>
@@ -85,7 +83,7 @@
         </div>
       </form>
     </section>
-    <p class="presence-footer">Mode essai local : les données de présence restent dans ce navigateur.</p>
+    <p class="presence-footer">La présence d’un membre exige une connexion à son compte. Le pointage invité reste ouvert.</p>
   </section>
 </main>
 <script>
@@ -97,11 +95,13 @@
   var memberPanel=document.getElementById('member-panel');
   var guestPanel=document.getElementById('guest-panel');
   var message=document.getElementById('presence-message');
-  var search=document.getElementById('member-search');
-  var results=document.getElementById('member-results');
-  var selectedBox=document.getElementById('member-selected');
+  var memberLoginForm=document.getElementById('member-login-form');
+  var memberLoginSubmit=document.getElementById('member-login-submit');
+  var memberAccount=document.getElementById('member-account');
+  var memberActions=document.getElementById('member-actions');
   var memberSubmit=document.getElementById('member-submit');
-  var selectedMember=null;
+  var memberLogout=document.getElementById('member-logout');
+  var currentMember=null;
   var selectedEvent=null;
   if(!E){
     eventSelect.innerHTML='<option value="">Erreur de chargement</option>';
@@ -124,7 +124,7 @@
   }
   eventSelect.onchange=function(){
     selectedEvent=E.find('events',eventSelect.value);
-    selectedMember=null;
+    memberSubmit.disabled=false;
     choice.hidden=!selectedEvent;
     memberPanel.hidden=true;
     guestPanel.hidden=true;
@@ -134,13 +134,8 @@
     button.onclick=function(){
       memberPanel.hidden=button.dataset.kind!=='member';
       guestPanel.hidden=button.dataset.kind!=='guest';
-      selectedMember=null;
-      selectedBox.hidden=true;
-      memberSubmit.disabled=true;
-      search.value='';
-      results.innerHTML='';
       message.textContent='';
-      if(button.dataset.kind==='member')search.focus();
+      if(button.dataset.kind==='member')showMemberSession();
     };
   });
   document.querySelectorAll('[data-back]').forEach(function(button){
@@ -154,79 +149,77 @@
   function showMessage(text,success){
     message.innerHTML='<div class="presence-'+(success?'success':'error')+'">'+E.esc(text)+'</div>';
   }
-  function registrationForMember(ev,member){
-    return E.list('registrations').find(function(r){return r.eventId===ev.id&&r.memberId===member.id});
+  function showMemberSession(){
+    var available=!!apiBase;
+    memberLoginForm.hidden=!available||!!currentMember;
+    memberAccount.hidden=!currentMember;
+    memberActions.hidden=!currentMember;
+    memberSubmit.disabled=!currentMember;
+    if(currentMember){
+      memberAccount.textContent='Connecté : '+[currentMember.prenom,currentMember.nom].filter(Boolean).join(' ');
+    }else if(!available){
+      showMessage('Le pointage sécurisé des membres nécessite le serveur et un compte membre actif.',false);
+    }
   }
-  function markMember(member){
-    if(!selectedEvent||!member)return;
-    if(apiBase){
-      memberSubmit.disabled=true;
-      fetch(apiBase+'/api/public/attendance',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({eventId:selectedEvent.id,category:'Membre',memberId:member.id})
-      }).then(function(response){
-        return response.json().then(function(data){return {ok:response.ok,data:data}});
-      }).then(function(result){
-        if(!result.ok)throw new Error(result.data.message||'La présence n’a pas pu être enregistrée.');
-        showMessage('Présence enregistrée pour '+E.fullName(member).trim()+'. Merci et bienvenue !',true);
-      }).catch(function(error){
-        showMessage(error.message||'Le serveur est injoignable. La présence n’a pas été enregistrée.',false);
-        memberSubmit.disabled=false;
-      });
-      return;
-    }
-    var existing=registrationForMember(selectedEvent,member);
-    if(existing&&existing.present){
-      showMessage('Votre présence est déjà enregistrée pour cet événement.',true);
-      return;
-    }
-    var now=new Date().toISOString();
-    if(existing){
-      E.update('registrations',existing.id,{present:true,presentAt:now,category:'Membre'});
-    }else{
-      E.add('registrations',{
-        eventId:selectedEvent.id,eventName:selectedEvent.titre,memberId:member.id,
-        memberName:E.fullName(member).trim(),category:'Membre',date:E.today(),
-        registeredAt:now,present:true,presentAt:now
-      });
-    }
-    E.audit('Présence membre enregistrée',selectedEvent.titre,E.fullName(member).trim());
-    showMessage('Présence enregistrée pour '+E.fullName(member).trim()+'. Merci et bienvenue !',true);
+  function markMember(){
+    if(!apiBase||!selectedEvent||!currentMember)return;
     memberSubmit.disabled=true;
-  }
-  search.oninput=function(){
-    selectedMember=null;
-    selectedBox.hidden=true;
-    memberSubmit.disabled=true;
-    var query=E.norm(search.value);
-    results.innerHTML='';
-    if(query.length<2)return;
-    E.list('members').filter(function(member){
-      return E.norm(E.fullName(member)).indexOf(query)!==-1;
-    }).slice(0,8).forEach(function(member){
-      var button=document.createElement('button');
-      button.type='button';
-      button.className='member-result';
-      button.setAttribute('role','option');
-      button.textContent=E.fullName(member).trim();
-      button.onclick=function(){
-        selectedMember=member;
-        selectedBox.textContent='Votre nom : '+E.fullName(member).trim();
-        selectedBox.hidden=false;
-        memberSubmit.disabled=false;
-        results.innerHTML='';
-      };
-      results.appendChild(button);
+    fetch(apiBase+'/api/member/attendance',{
+      method:'POST',
+      credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({eventId:selectedEvent.id})
+    }).then(function(response){
+      return response.json().then(function(data){return {ok:response.ok,status:response.status,data:data}});
+    }).then(function(result){
+      if(!result.ok)throw Object.assign(new Error(result.data.message||'La présence n’a pas pu être enregistrée.'),{status:result.status});
+      showMessage('Présence enregistrée pour '+[currentMember.prenom,currentMember.nom].filter(Boolean).join(' ')+'. Merci !',true);
+    }).catch(function(error){
+      if(error.status===401){currentMember=null;showMemberSession()}
+      showMessage(error.message||'Le serveur est injoignable. La présence n’a pas été enregistrée.',false);
+      memberSubmit.disabled=false;
     });
-    if(!results.children.length){
-      var noMatch=document.createElement('p');
-      noMatch.className='mu small';
-      noMatch.textContent='Aucun nom correspondant. Vérifiez l’orthographe ou contactez l’accueil.';
-      results.appendChild(noMatch);
-    }
+  }
+  memberLoginForm.onsubmit=function(event){
+    event.preventDefault();
+    memberLoginSubmit.disabled=true;
+    fetch(apiBase+'/api/member/auth/login',{
+      method:'POST',
+      credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        username:document.getElementById('member-username').value.trim(),
+        password:document.getElementById('member-password').value
+      })
+    }).then(function(response){
+      return response.json().then(function(data){return {ok:response.ok,data:data}});
+    }).then(function(result){
+      if(!result.ok)throw new Error(result.data.message||'Connexion refusée.');
+      currentMember=result.data.member;
+      memberLoginForm.reset();
+      showMemberSession();
+      showMessage('Connexion réussie. Vous pouvez maintenant marquer votre présence.',true);
+    }).catch(function(error){
+      document.getElementById('member-password').value='';
+      showMessage(error.message||'Le serveur est injoignable.',false);
+    }).finally(function(){memberLoginSubmit.disabled=false});
   };
-  memberSubmit.onclick=function(){markMember(selectedMember)};
+  memberSubmit.onclick=markMember;
+  memberLogout.onclick=function(){
+    memberLogout.disabled=true;
+    fetch(apiBase+'/api/member/auth/logout',{
+      method:'POST',
+      credentials:'same-origin'
+    }).then(function(response){
+      if(!response.ok)throw new Error('La déconnexion n’a pas pu être confirmée.');
+      currentMember=null;
+      memberSubmit.disabled=false;
+      showMemberSession();
+      showMessage('Vous êtes déconnecté(e).',true);
+    }).catch(function(error){
+      showMessage(error.message||'Le serveur est injoignable.',false);
+    }).finally(function(){memberLogout.disabled=false});
+  };
   document.getElementById('guest-form').onsubmit=function(event){
     event.preventDefault();
     if(!selectedEvent){showMessage('Choisissez un événement.',false);return}
@@ -243,6 +236,7 @@
       guestSubmit.disabled=true;
       fetch(apiBase+'/api/public/attendance',{
         method:'POST',
+        credentials:'same-origin',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({eventId:selectedEvent.id,category:'Invité(e)',nom:lastname,prenom:firstname,tel:phone,email:email,adresse:address})
       }).then(function(response){
@@ -279,8 +273,14 @@
       return response.json();
     }).then(function(data){
       E.state.events=data.events||[];
-      E.state.members=data.members||[];
-      initialize();
+      return fetch(apiBase+'/api/member/auth/me',{credentials:'same-origin'}).then(function(response){
+        if(response.status===401)return null;
+        if(!response.ok)throw new Error('Impossible de vérifier la session membre.');
+        return response.json().then(function(session){return session.member||null});
+      }).then(function(member){
+        currentMember=member;
+        initialize();
+      });
     }).catch(function(error){
       eventSelect.disabled=true;
       message.innerHTML='<div class="presence-error">'+E.esc(error.message||'Le serveur est injoignable. Aucune présence ne peut être enregistrée.')+'</div>';

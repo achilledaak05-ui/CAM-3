@@ -7,7 +7,12 @@
 var E=window.EGL, C=window.EGLCAM;
 function $(id){return document.getElementById(id)}
 function esc(s){return E.esc(s)}
-var ui={page:'accueil',mediaFavoris:[]};
+var ui={page:'accueil',mediaFavoris:[],member:null,memberProfile:null,memberRegistrations:[],memberAuthError:''};
+
+/* Liste des départements : on accepte les deux emplacements possibles */
+function departements(){
+  return (E.DEPARTEMENTS||(C&&C.DEPARTEMENTS)||[]);
+}
 
 $('hd-church').textContent='CAM — Espace membres';
 $('hd-logo').textContent='CAM';
@@ -19,13 +24,28 @@ var GROUPS=[
   {titre:'👥 Communauté',items:['departements','notifications']}
 ];
 var SOUS_TITRES={
-  accueil:'Votre église, en un coup d’œil',membres:'Profil, annuaire et carte de membre',
+  accueil:'Votre église, en un coup d’œil',membres:'Profil personnel et carte de membre',
   activites:'Cultes, événements et inscriptions',
   enseignements:'Prédications, Bible et médiathèque','vie-spirituelle':'Prières, témoignages, accompagnement',
   contributions:'Offrandes, dîmes, dons et projets',departements:'Groupes, responsables et plannings',
   notifications:'Communications et rappels',menu:'Toutes les fonctions'
 };
 var MENU_MAP={};E.MENU_MOBILE.forEach(function(m){MENU_MAP[m.id]=m});
+
+/* Registres de la vie communautaire */
+var AUTRES=[
+  {id:'newcomers',label:'Nouveaux convertis',desc:'Accueil et orientation',ico:'🌱'},
+  {id:'pastoral',label:'Suivi pastoral',desc:'Accompagnement confidentiel',ico:'🕊️'},
+  {id:'children',label:'Enfants / classes',desc:'Classes et responsables',ico:'🧒'},
+  {id:'house_groups',label:'Groupes de maison',desc:'Réunions et comptes rendus',ico:'🏠'},
+  {id:'equipment',label:'Matériel',desc:'Inventaire et affectations',ico:'🎚️'},
+  {id:'trainings',label:'Formations',desc:'Inscriptions et attestations',ico:'🎓'},
+  {id:'library',label:'Bibliothèque',desc:'Documents et ressources',ico:'📚'},
+  {id:'volunteers',label:'Bénévoles',desc:'Disponibilités et plannings',ico:'🤝'}
+];
+
+/* Les sessions membre et les contrôles d’origine exigent une API de même origine. */
+var apiBase=/^https?:$/.test(location.protocol)?location.origin:'';
 
 /* ---------- Navigation ---------- */
 function renderFoot(){
@@ -50,6 +70,42 @@ function findAutre(id){return AUTRES.find(function(x){return x.id===id})}
 function short(){return '<p class="mu small" style="margin-bottom:12px">'+esc(SOUS_TITRES[ui.page]||'CAM')+'</p>'}
 function section(t,body){return '<div class="card"><h2>'+esc(t)+'</h2><hr>'+body+'</div>'}
 function empty(t){return '<div class="empty">'+esc(t)+'</div>'}
+
+function apiRequest(path,options){
+  options=options||{};
+  options.credentials='same-origin';
+  return fetch(apiBase+path,options).then(function(response){
+    if(response.status===204)return null;
+    return response.text().then(function(text){
+      var data={};
+      if(text){
+        try{data=JSON.parse(text)}
+        catch(error){throw new Error('Réponse serveur invalide.')}
+      }
+      if(!response.ok){
+        var error=new Error(data.message||'La demande serveur a échoué.');
+        error.status=response.status;
+        throw error;
+      }
+      return data;
+    });
+  });
+}
+
+function loadMemberData(member){
+  ui.member=member;
+  ui.memberLoadError='';
+  return Promise.all([
+    apiRequest('/api/member/profile'),
+    apiRequest('/api/member/registrations')
+  ]).then(function(results){
+    ui.memberProfile=results[0].profile;
+    ui.memberRegistrations=results[1].registrations||[];
+  }).catch(function(error){
+    ui.memberLoadError=error.message||'Impossible de charger votre espace membre.';
+    throw error;
+  });
+}
 
 /* ---------- Pages ---------- */
 function render(){
@@ -86,17 +142,16 @@ function render(){
 function pageAccueil(){
   var notifs=E.list('notifications').slice(0,4);
   var events=E.list('events').filter(function(x){return (x.date||'')>=E.today()}).sort(function(a,b){return (a.date||'').localeCompare(b.date||'')}).slice(0,3);
-  var naiss=E.list('members').filter(function(m){return m.naissance&&m.naissance.slice(5)===E.today().slice(5)});
   var welcome='<div class="welcome-surface"><img class="welcome-portrait" src="personne-souriante.svg" alt="Illustration d’une personne souriante">'+
       '<span class="welcome-kicker">ESPACE MEMBRES · CAM</span>'+
       '<h1>Bienvenue dans votre communauté</h1>'+
       '<p>Restez connectés à la vie de votre église.</p>'+
     '</div>';
   var stats=welcome+'<div class="stats">'+
-      '<div class="stat"><b>'+E.list('members').length+'</b><small>Membres</small></div>'+
+      '<div class="stat"><b>'+(ui.member?'1':'—')+'</b><small>Compte actif</small></div>'+
       '<div class="stat ok"><b>'+E.list('events').length+'</b><small>Événements</small></div>'+
-      '<div class="stat info"><b>'+E.list('registrations').length+'</b><small>Inscriptions</small></div>'+
-      '<div class="stat warn"><b>'+C.DEPARTEMENTS.length+'</b><small>Départements</small></div>'+
+      '<div class="stat info"><b>'+ui.memberRegistrations.length+'</b><small>Mes inscriptions</small></div>'+
+      '<div class="stat warn"><b>'+departements().length+'</b><small>Départements</small></div>'+
     '</div>';
   return stats+section('Actualités, annonces et informations principales',
       (notifs.length?notifs.map(function(n){return '<div class="item"><div class="grow"><div class="t">'+esc(n.titre)+'</div><div class="s">'+esc(n.corps||'')+' · '+esc(E.fmtShort(n.date))+'</div></div></div>'}).join(''):empty('Aucune annonce.')))+
@@ -105,8 +160,10 @@ function pageAccueil(){
       '<p class="mu small">Programmes de lecture et médiathèque disponibles dans <b>Enseignements</b>.</p>')+
     section('Prochains rendez-vous',
       (events.length?events.map(function(e){return '<div class="item"><div class="grow"><div class="t">'+esc(e.titre)+'</div><div class="s">'+esc(E.fmtDate(e.date))+(e.heure?' à '+esc(e.heure):'')+(e.lieu?' · '+esc(e.lieu):'')+'</div></div></div>'}).join(''):empty('Aucun événement à venir.')))+
-    section('Anniversaires et informations importantes',
-      (naiss.length?naiss.map(function(m){return '<div class="item"><div class="grow"><div class="t">🎂 '+esc(E.fullName(m))+'</div><div class="s">'+esc(m.departement||'')+'</div></div></div>'}).join(''):'<p class="mu">Aucun anniversaire aujourd’hui.</p>'))+
+    section('Mon espace membre',
+      ui.member
+        ?'<p class="mu">Connecté en tant que <b>'+esc(ui.member.prenom+' '+ui.member.nom)+'</b>.</p><button class="btn sm" data-go="membres">Voir mon profil</button>'
+        :'<p class="mu">Connectez-vous pour accéder à votre profil et vous inscrire aux événements.</p><button class="btn sm pri" data-go="membres">Se connecter</button>')+
     section('Accès rapide','<div class="tiles">'+
       '<button class="tile" data-go="activites"><span class="ico">📅</span><b>Activités</b><small>S’inscrire à un culte</small></button>'+
       '<button class="tile" data-go="contributions"><span class="ico">💰</span><b>Contributions</b><small>Faire une offrande</small></button>'+
@@ -116,66 +173,113 @@ function pageAccueil(){
 }
 
 function pageMembres(){
-  var me=E.list('members')[0]||{prenom:'',nom:'',tel:'',email:'',departement:''};
-  var q=E.norm(ui.memberQuery||'');
-  var annuaire=E.list('members').filter(function(m){return !q||E.norm(E.fullName(m)+' '+(m.departement||'')).indexOf(q)!==-1});
+  if(!apiBase){
+    return section('Connexion membre',
+      '<p class="mu">La connexion sécurisée nécessite d’ouvrir cette application depuis le serveur CAM en HTTPS.</p>');
+  }
+  if(!ui.member){
+    return section('Connexion membre',
+      '<p class="mu">Connectez-vous avec les identifiants remis par l’administration. Seules vos propres informations seront affichées.</p>'+
+      '<form id="member-login-form">'+
+        '<div class="field"><label for="member-username">Identifiant</label><input id="member-username" autocomplete="username" required></div>'+
+        '<div class="field"><label for="member-password">Mot de passe</label><input id="member-password" type="password" autocomplete="current-password" required></div>'+
+        '<div class="btn-row"><button class="btn pri" type="submit">Se connecter</button></div>'+
+        '<p class="mu small" id="member-auth-message" role="alert"'+(ui.memberAuthError?'':' hidden')+'>'+esc(ui.memberAuthError)+'</p>'+
+      '</form>');
+  }
+  if(!ui.memberProfile){
+    return section('Mon espace membre',
+      '<p class="mu">'+esc(ui.memberLoadError||'Chargement de votre profil…')+'</p>'+
+      '<button class="btn" id="member-logout" type="button">Déconnexion</button>');
+  }
+
+  var me=ui.memberProfile||{
+    id:'',prenom:'',nom:'',tel:'',email:'',departement:'',naissance:''
+  };
+
   var qr='';
-  try{var qg=qrcode(0,'L');qg.addData('MEMBRE|'+me.id);qg.make();qr=qg.createImgTag(4,2)}catch(e){qr='<span class="mu">QR indisponible</span>'}
-  return section('Profil personnel',
-      '<div class="grid g2">'+
+  try{
+    if(me.id){
+      var qg=qrcode(0,'L');
+      qg.addData('MEMBRE|'+me.id);
+      qg.make();
+      qr=qg.createImgTag(4,2);
+    }else{
+      qr='<span class="mu">QR indisponible</span>';
+    }
+  }catch(e){
+    qr='<span class="mu">QR indisponible</span>';
+  }
+
+  return section('Mon profil personnel',
+    '<p class="mu small">Connecté en tant que '+esc(ui.member.username)+'.</p>'+
+    '<div class="grid g2">'+
       '<div class="field"><label>Prénoms</label><input id="pf-prenom" value="'+esc(me.prenom||'')+'"></div>'+
       '<div class="field"><label>Nom</label><input id="pf-nom" value="'+esc(me.nom||'')+'"></div>'+
       '<div class="field"><label>Téléphone</label><input id="pf-tel" value="'+esc(me.tel||'')+'"></div>'+
       '<div class="field"><label>E-mail</label><input id="pf-email" value="'+esc(me.email||'')+'"></div>'+
-      '<div class="field"><label>Département ou groupe</label><select id="pf-dep">'+E.DEPARTEMENTS.map(function(d){return '<option'+(d===me.departement?' selected':'')+'>'+esc(d)+'</option>'}).join('')+'</select></div>'+
+      '<div class="field"><label>Département ou groupe</label><select id="pf-dep">'+
+        '<option value="">— Aucun —</option>'+
+        departements().map(function(d){
+          return '<option'+(d===me.departement?' selected':'')+'>'+esc(d)+'</option>';
+        }).join('')+
+      '</select></div>'+
       '<div class="field"><label>Date de naissance</label><input type="date" id="pf-naiss" value="'+esc(me.naissance||'')+'"></div>'+
-      '</div><div class="btn-row"><button class="btn pri" id="pf-save">💾 Enregistrer mon profil</button></div>')+
-    section('Carte de membre numérique avec QR Code',
-      '<div class="member-card"><b>'+esc(E.state.settings.short)+'</b><div style="font-size:1.15em;margin:6px 0">'+esc(E.fullName(me))+'</div>'+
-      '<div class="mu" style="color:inherit;opacity:.85">'+esc(me.departement||'Membre')+' · N° '+esc(me.id)+'</div>'+
-      '<div class="qr">'+qr+'</div></div>'+
-      '<p class="mu small">Cette carte est personnelle. Le QR Code de l’église pour les offrandes est un autre QR Code (page externe de paiement).</p>')+
-    section('Annuaire et recherche des membres selon les droits d’accès',
-      '<input class="search" id="mb-q" placeholder="🔍 Rechercher un membre…" value="'+esc(ui.memberQuery||'')+'">'+
-      '<div style="margin-top:10px">'+(annuaire.length?annuaire.map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(E.fullName(m))+'</div><div class="s">'+esc([m.departement,E.mask(m.tel)].filter(Boolean).join(' · '))+'</div></div></div>'}).join(''):empty('Aucun membre trouvé.'))+'</div>')+
-    section('Appartenance à un département ou groupe',
-      '<p class="mu">'+esc(me.departement||'Aucun département renseigné')+'</p><button class="btn sm" data-go="departements">Voir les départements</button>');
+    '</div>'+
+    '<div class="btn-row"><button class="btn pri" id="pf-save">💾 Enregistrer mon profil</button><button class="btn" id="member-logout" type="button">Déconnexion</button></div>'
+  )+
+  section('Ma carte de membre numérique',
+    '<div class="member-card">'+
+      '<b>'+esc(E.state.settings.short)+'</b>'+
+      '<div style="font-size:1.15em;margin:6px 0">'+esc(E.fullName(me))+'</div>'+
+      '<div class="mu" style="color:inherit;opacity:.85">'+
+        esc(me.departement||'Membre')+' · N° '+esc(me.id||'—')+
+      '</div>'+
+      '<div class="qr">'+qr+'</div>'+
+    '</div>'+
+    '<p class="mu small">Cette carte est personnelle. Le QR Code de l’église pour les offrandes est différent.</p>'
+  )+
+  section('Mon département ou groupe',
+    '<p class="mu">'+esc(me.departement||'Aucun département renseigné')+'</p>'+
+    '<button class="btn sm" data-go="departements">Voir les départements</button>'
+  );
 }
 
 function pageActivites(){
   var ev=E.list('events').slice().sort(function(a,b){return (a.date||'').localeCompare(b.date||'')});
-  var registrations=E.list('registrations').slice().sort(function(a,b){return (b.registeredAt||'').localeCompare(a.registeredAt||'')});
+  var registrations=ui.memberRegistrations.slice().sort(function(a,b){return (b.registeredAt||'').localeCompare(a.registeredAt||'')});
   return section('Calendrier des cultes, réunions, séminaires et conférences',
       (ev.length?ev.map(function(e){
-        var nb=registrations.filter(function(r){return r.eventId===e.id}).length;
-        return '<div class="item"><div class="grow"><div class="t">'+esc(e.titre)+'</div><div class="s">'+esc(e.type||'')+' · '+esc(E.fmtDate(e.date))+(e.heure?' à '+esc(e.heure):'')+(e.lieu?' · '+esc(e.lieu):'')+' · '+nb+' inscrit(s)</div></div>'+
-        '<div class="acts"><button class="btn sm pri" data-inscrire="'+esc(e.id)+'">S’inscrire</button></div></div>';
+        var registration=registrations.find(function(r){return r.eventId===e.id});
+        return '<div class="item"><div class="grow"><div class="t">'+esc(e.titre)+'</div><div class="s">'+esc(e.type||'')+' · '+esc(E.fmtDate(e.date))+(e.heure?' à '+esc(e.heure):'')+(e.lieu?' · '+esc(e.lieu):'')+'</div></div>'+
+        '<div class="acts">'+(registration?'<span class="badge '+(registration.present?'ok':'warn')+'">'+(registration.present?'Présent':'Inscrit')+'</span>':'<button class="btn sm pri" data-inscrire="'+esc(e.id)+'">'+(ui.member?'S’inscrire':'Se connecter')+'</button>')+'</div></div>';
       }).join(''):empty('Aucun événement.')))+
     section('Détails des événements, lieux et horaires',
       ev.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Événement</th><th>Type</th><th>Date</th><th>Heure</th><th>Lieu</th></tr></thead><tbody>'+
         ev.map(function(e){return '<tr><td>'+esc(e.titre)+'</td><td>'+esc(e.type||'')+'</td><td>'+esc(E.fmtShort(e.date))+'</td><td>'+esc(e.heure||'')+'</td><td>'+esc(e.lieu||'')+'</td></tr>'}).join('')+'</tbody></table></div>':empty('Aucun détail.'))+
-    section('Inscriptions récentes',
+    section('Mes inscriptions',
       '<div class="list">'+(registrations.length?registrations.slice(0,8).map(function(r){
-        return '<div class="item"><div class="grow"><div class="t">'+esc(r.memberName)+'</div><div class="s">'+esc(r.eventName)+' · '+esc(E.fmtShort(r.date))+'</div></div>'+
+        return '<div class="item"><div class="grow"><div class="t">'+esc(r.eventName)+'</div><div class="s">'+esc(E.fmtShort(r.registeredAt))+'</div></div>'+
           '<span class="badge '+(r.present?'ok':'warn')+'">'+(r.present?'Présent':'Inscrit')+'</span></div>';
-      }).join(''):empty('Aucune inscription pour le moment.'))+'</div>')+
+      }).join(''):empty(ui.member?'Vous n’êtes inscrit à aucun événement.':'Connectez-vous pour consulter vos inscriptions.'))+'</div>')+
     section('Gestion des équipes et des plannings',
       '<p class="mu">Les plannings par département sont consultables dans <b>Départements</b>.</p><button class="btn sm" data-go="departements">Voir les plannings</button>');
 }
 
 function openRegistration(eventId){
   if($('registration-modal'))return;
-  var event=E.find('events',eventId),members=E.list('members');
+  var event=E.find('events',eventId);
   if(!event){E.toast('Événement introuvable.');return}
-  if(!members.length){E.toast('Aucun membre enregistré. Contactez un responsable.');return}
+  if(!ui.member){E.toast('Connectez-vous pour vous inscrire.');go('membres');return}
+  if(ui.memberRegistrations.some(function(registration){return registration.eventId===event.id})){
+    E.toast('Vous êtes déjà inscrit à cet événement.');return;
+  }
   var overlay=document.createElement('div');
   overlay.className='modal';
   overlay.id='registration-modal';
   overlay.innerHTML='<div class="box"><h2>Inscription à '+esc(event.titre)+'</h2><hr>'+
     '<form id="registration-form"><p class="mu small">'+esc(E.fmtDate(event.date))+(event.heure?' · '+esc(event.heure):'')+'</p>'+
-    '<label for="registration-member">Sélectionnez votre nom</label>'+
-    '<select id="registration-member" required><option value="">— Choisir un membre —</option>'+
-    members.map(function(m){return '<option value="'+esc(m.id)+'">'+esc(E.fullName(m))+(m.departement?' · '+esc(m.departement):'')+'</option>'}).join('')+'</select>'+
+    '<p class="mu">Inscription pour '+esc(ui.member.prenom+' '+ui.member.nom)+'.</p>'+
     '<div class="btn-row"><button class="btn pri" type="submit">Confirmer l’inscription</button>'+
     '<button class="btn" type="button" data-registration-close>Annuler</button></div></form></div>';
   document.body.appendChild(overlay);
@@ -184,57 +288,37 @@ function openRegistration(eventId){
   };
   $('registration-form').onsubmit=function(e){
     e.preventDefault();
-    var member=E.find('members',$('registration-member').value);
-    if(!member){E.toast('Sélectionnez un membre.');return}
-    var apiBase=(E.state.settings.apiBase||(/^https?:$/.test(location.protocol)?location.origin:'')).replace(/\/$/,'');
-    if(apiBase){
-      var registrationButton=$('registration-form').querySelector('button[type="submit"]');
-      registrationButton.disabled=true;
-      fetch(apiBase+'/api/public/registrations',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({eventId:event.id,memberId:member.id})
-      }).then(function(response){
-        return response.json().then(function(data){return {ok:response.ok,data:data}});
-      }).then(function(result){
-        if(!result.ok)throw new Error(result.data.message||'L’inscription n’a pas pu être enregistrée.');
-        E.add('registrations',{
-          id:result.data.id,eventId:event.id,eventName:event.titre,memberId:member.id,
-          memberName:E.fullName(member).trim(),date:E.today(),registeredAt:new Date().toISOString(),
-          present:false,presentAt:''
-        });
-        E.audit('Inscription à un événement',event.titre,E.fullName(member));
-        overlay.remove();E.toast('✅ Inscription enregistrée');render();
-      }).catch(function(error){
-        E.toast(error.message||'Le serveur est injoignable. L’inscription n’a pas été enregistrée.');
-        registrationButton.disabled=false;
-      });
-      return;
-    }
-    if(E.list('registrations').some(function(r){return r.eventId===event.id&&r.memberId===member.id})){
-      overlay.remove();E.toast('Ce membre est déjà inscrit à cet événement.');return;
-    }
-    E.add('registrations',{
-      eventId:event.id,eventName:event.titre,memberId:member.id,
-      memberName:E.fullName(member).trim(),date:E.today(),registeredAt:new Date().toISOString(),
-      present:false,presentAt:''
+    var registrationButton=$('registration-form').querySelector('button[type="submit"]');
+    registrationButton.disabled=true;
+    apiRequest('/api/member/registrations',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({eventId:event.id})
+    }).then(function(){
+      overlay.remove();
+      return loadMemberData(ui.member);
+    }).then(function(){
+      E.toast('✅ Inscription enregistrée');
+      render();
+    }).catch(function(error){
+      E.toast(error.message||'L’inscription n’a pas pu être enregistrée.');
+      if(registrationButton.isConnected)registrationButton.disabled=false;
     });
-    E.audit('Inscription à un événement',event.titre,E.fullName(member));
-    overlay.remove();E.toast('✅ Inscription enregistrée');render();
   };
 }
 
 function pageEnseignements(){
   var M=E.list('media');
+  function typeHas(m,mot){return String(m.type||'').toLowerCase().indexOf(mot)!==-1}
   return section('Prédications audio et vidéo',
-      (M.filter(function(m){return m.type.toLowerCase().indexOf('prédication')!==-1}).map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+esc(m.type)+' · '+esc(m.reference||'')+'</div></div><span class="badge info">'+esc(m.support||'audio')+'</span></div>'}).join('')||empty('Aucune prédication.')))+
+      (M.filter(function(m){return typeHas(m,'prédication')}).map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+esc(m.type)+' · '+esc(m.reference||'')+'</div></div><span class="badge info">'+esc(m.support||'audio')+'</span></div>'}).join('')||empty('Aucune prédication.')))+
     section('Enseignements et études bibliques',
-      (M.filter(function(m){return m.type.toLowerCase().indexOf('enseignement')!==-1}).map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+esc(m.reference||'')+'</div></div></div>'}).join('')||empty('Aucun enseignement.')))+
+      (M.filter(function(m){return typeHas(m,'enseignement')}).map(function(m){return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+esc(m.reference||'')+'</div></div></div>'}).join('')||empty('Aucun enseignement.')))+
     section('Verset du jour et programmes de lecture',
       '<div class="verse">« Car rien n’est impossible à Dieu. » <span class="mu">— Luc 1:37</span></div>'+
       '<p class="mu small">Programme de lecture : Évangile selon Luc, 1 chapitre par jour.</p>')+
     section('Favoris et historique de consultation',
-      '<div class="list">'+M.map(function(m){var f=ui.mediaFavoris.indexOf(m.id)!==-1;return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+(f?'★ Dans les favoris':'Consulté')+'</div></div><button class="btn sm" data-fav="'+esc(m.id)+'">'+(f?'★ Retirer':'☆ Favori')+'</button></div>'}).join('')+'</div>');
+      '<div class="list">'+(M.length?M.map(function(m){var f=ui.mediaFavoris.indexOf(m.id)!==-1;return '<div class="item"><div class="grow"><div class="t">'+esc(m.titre)+'</div><div class="s">'+(f?'★ Dans les favoris':'Consulté')+'</div></div><button class="btn sm" data-fav="'+esc(m.id)+'">'+(f?'★ Retirer':'☆ Favori')+'</button></div>'}).join(''):empty('Aucun média.'))+'</div>');
 }
 
 function pageVieSpirituelle(){
@@ -301,17 +385,6 @@ function pageMenu(){
       }).join('')+'</div>');
 }
 
-/* Registres de la vie communautaire */
-var AUTRES=[
-  {id:'newcomers',label:'Nouveaux convertis',desc:'Accueil et orientation',ico:'🌱'},
-  {id:'pastoral',label:'Suivi pastoral',desc:'Accompagnement confidentiel',ico:'🕊️'},
-  {id:'children',label:'Enfants / classes',desc:'Classes et responsables',ico:'🧒'},
-  {id:'house_groups',label:'Groupes de maison',desc:'Réunions et comptes rendus',ico:'🏠'},
-  {id:'equipment',label:'Matériel',desc:'Inventaire et affectations',ico:'🎚️'},
-  {id:'trainings',label:'Formations',desc:'Inscriptions et attestations',ico:'🎓'},
-  {id:'library',label:'Bibliothèque',desc:'Documents et ressources',ico:'📚'},
-  {id:'volunteers',label:'Bénévoles',desc:'Disponibilités et plannings',ico:'🤝'}
-];
 function pageAutres(id){
   var a=AUTRES.find(function(x){return x.id===id});if(!a)return empty('Module inconnu.');
   var L=E.list(id);
@@ -321,16 +394,110 @@ function pageAutres(id){
     '<div class="list" style="margin-top:12px">'+(L.length?L.map(function(x){return '<div class="item"><div class="grow"><div class="t">'+esc(x.libelle||x.titre||x.id)+'</div><div class="s">'+esc(E.fmtShort(x.date))+'</div></div><button class="btn sm danger" data-au-del="'+esc(x.id)+'">🗑</button></div>'}).join(''):empty('Aucune entrée.'))+'</div>');
 }
 
+/* ---------- Enregistrement du profil ---------- */
+function saveProfile(){
+  var profile={
+    prenom:$('pf-prenom').value.trim(),
+    nom:$('pf-nom').value.trim(),
+    tel:$('pf-tel').value.trim(),
+    email:$('pf-email').value.trim(),
+    departement:$('pf-dep').value,
+    naissance:$('pf-naiss').value
+  };
+
+  if(!profile.prenom||!profile.nom){
+    E.toast('Les prénoms et le nom sont obligatoires.');
+    return;
+  }
+
+  var btn=$('pf-save');
+  if(btn)btn.disabled=true;
+
+  apiRequest('/api/member/profile',{
+    method:'PATCH',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(profile)
+  }).then(function(result){
+    ui.memberProfile=result.profile;
+    E.toast('Profil enregistré avec succès.');
+    render();
+  }).catch(function(error){
+    E.toast(error.message||'Erreur de connexion au serveur.');
+    var b=$('pf-save');if(b)b.disabled=false;
+  });
+}
+
 /* ---------- Événements ---------- */
 function bind(){
   document.querySelectorAll('[data-go]').forEach(function(b){b.onclick=function(){go(b.dataset.go)}});
   document.querySelectorAll('[data-autre]').forEach(function(b){b.onclick=function(){go(b.dataset.autre)}});
-  var q=$('mb-q');if(q)q.oninput=function(){ui.memberQuery=this.value;render();var e=$('mb-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}};
-  var pf=$('pf-save');if(pf)pf.onclick=function(){
-    var me=E.list('members')[0];if(!me){me=E.add('members',{})} 
-    E.update('members',me.id,{prenom:$('pf-prenom').value,nom:$('pf-nom').value,tel:$('pf-tel').value,email:$('pf-email').value,departement:$('pf-dep').value,naissance:$('pf-naiss').value});
-    E.audit('Profil modifié','Mise à jour du profil personnel',me.id);E.toast('✅ Profil enregistré');render();
+
+  var q=$('mb-q');
+  if(q)q.oninput=function(){
+    ui.memberQuery=this.value;render();
+    var e=$('mb-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}
   };
+
+  var pf=$('pf-save');
+  if(pf)pf.onclick=saveProfile;
+
+  var loginForm=$('member-login-form');
+  if(loginForm)loginForm.onsubmit=function(e){
+    e.preventDefault();
+    var submit=loginForm.querySelector('button[type="submit"]');
+    var message=$('member-auth-message');
+    submit.disabled=true;
+    ui.memberAuthError='';
+    apiRequest('/api/member/auth/login',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        username:$('member-username').value,
+        password:$('member-password').value
+      })
+    }).then(function(result){
+      return loadMemberData(result.member);
+    }).then(function(){
+      ui.memberAuthError='';
+      E.toast('Connexion réussie.');
+      render();
+    }).catch(function(error){
+      if(error.status===401){
+        ui.member=null;
+        ui.memberProfile=null;
+        ui.memberRegistrations=[];
+        ui.memberAuthError=error.message||'Session membre expirée. Reconnectez-vous.';
+        render();
+      }else if(ui.member){
+        message.textContent=ui.memberLoadError||error.message||'Impossible de charger votre profil.';
+        message.hidden=false;
+        render();
+      }else{
+        ui.memberAuthError=error.message||'Identifiant ou mot de passe incorrect.';
+        message.textContent=ui.memberAuthError;
+        message.hidden=false;
+        submit.disabled=false;
+      }
+    });
+  };
+
+  var memberLogout=$('member-logout');
+  if(memberLogout)memberLogout.onclick=function(){
+    memberLogout.disabled=true;
+    apiRequest('/api/member/auth/logout',{method:'POST'}).then(function(){
+      ui.member=null;
+      ui.memberProfile=null;
+      ui.memberRegistrations=[];
+      ui.memberLoadError='';
+      ui.memberAuthError='';
+      E.toast('Déconnexion réussie.');
+      render();
+    }).catch(function(error){
+      E.toast(error.message||'La déconnexion a échoué.');
+      memberLogout.disabled=false;
+    });
+  };
+
   document.querySelectorAll('[data-inscrire]').forEach(function(b){b.onclick=function(){
     openRegistration(b.dataset.inscrire);
   }});
@@ -344,18 +511,32 @@ function bind(){
   document.querySelectorAll('[data-au-del]').forEach(function(b){b.onclick=function(){E.remove(ui.page,b.dataset.auDel);render()}});
 }
 
-var apiBase=(E.state.settings.apiBase||(/^https?:$/.test(location.protocol)?location.origin:'')).replace(/\/$/,'');
+/* ---------- Démarrage ---------- */
 if(apiBase){
-  fetch(apiBase+'/api/public/bootstrap').then(function(response){
-    if(!response.ok)throw new Error('Le service des données CAM n’est pas disponible.');
-    return response.json();
-  }).then(function(data){
+  apiRequest('/api/public/bootstrap').then(function(data){
     E.state.events=data.events||[];
-    E.state.members=data.members||[];
+    return apiRequest('/api/member/auth/me').then(function(session){return session.member||null}).catch(function(error){
+      if(error.status!==401)throw error;
+      ui.memberAuthError=error.message||'Session membre expirée. Reconnectez-vous.';
+      return null;
+    });
+  }).then(function(member){
+    return member?loadMemberData(member):null;
+  }).then(function(){
     renderFoot();render();
   }).catch(function(error){
+    if(error.status===401){
+      ui.member=null;
+      ui.memberProfile=null;
+      ui.memberRegistrations=[];
+      ui.memberLoadError='';
+      ui.memberAuthError=error.message||'Session membre expirée. Reconnectez-vous.';
+      renderFoot();
+      render();
+      return;
+    }
     renderFoot();
-    document.getElementById('app').innerHTML='<div class="card"><h2>Service indisponible</h2><p class="mu">'+esc(error.message||'Le serveur est injoignable. Réessayez plus tard.')+'</p></div>';
+    document.getElementById('body').innerHTML='<div class="card"><h2>Service indisponible</h2><p class="mu">'+esc(error.message||'Le serveur est injoignable. Réessayez plus tard.')+'</p></div>';
   });
 }else{
   renderFoot();render();

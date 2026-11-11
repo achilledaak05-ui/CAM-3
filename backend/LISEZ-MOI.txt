@@ -4,10 +4,20 @@ BACKEND CAM — NODE.JS + POSTGRESQL
 Préparation :
 1. Démarrez PostgreSQL : `brew services start postgresql@16`
 2. Copiez `.env.example` vers `.env`.
-3. Configurez DB_USER / DB_PASSWORD selon votre PostgreSQL local.
+3. En local, configurez DB_USER / DB_PASSWORD. Sur Render, configurez
+   DATABASE_URL avec l’Internal Database URL de PostgreSQL, et définissez
+   DB_SSL_MODE à `require` (connexion privée Render avec TLS) ou `verify-full`
+   pour un serveur dont le certificat TLS est publiquement vérifiable.
 4. Choisissez ADMIN_USERNAME et un mot de passe administrateur unique de
    12 caractères minimum.
 5. Générez SESSION_SECRET avec `openssl rand -hex 32`.
+
+DATABASE_URL remplace les paramètres DB_HOST / DB_PORT / DB_NAME / DB_USER /
+DB_PASSWORD lorsqu’elle est définie. DB_SSL_MODE vaut `disable` en local et
+`verify-full` par défaut avec une URL. Le mode `require` chiffre la connexion,
+mais ne vérifie pas le certificat : utilisez-le uniquement avec l’Internal
+Database URL sur le réseau privé Render. Ne mettez jamais l’External Database
+URL ni les identifiants dans Git ou dans le chat.
 
 Lancement depuis ce dossier :
   npm install
@@ -24,13 +34,27 @@ HTTP sur le réseau n’est pas sécurisé : n’y saisissez aucun vrai mot de p
 ou renseignement sensible.
 
 Routes publiques : `/api/health`, `/api/public/bootstrap`,
-`/api/public/membership-requests`, `/api/public/registrations` et
-`/api/public/attendance`.
+`/api/public/membership-requests` et `/api/public/attendance` (pointage invité).
 
 Routes de gestion (session administrateur) :
 `/api/admin/users`, `/api/admin/members`, `/api/admin/events`,
 `/api/admin/membership-requests`, `/api/admin/registrations` et
 `/api/admin/attendance`.
+
+Routes réservées aux comptes membres connectés :
+`/api/member/auth/login`, `/api/member/auth/me`, `/api/member/auth/logout`,
+`/api/member/profile`, `/api/member/registrations` et `/api/member/attendance`.
+La liste des inscriptions et le pointage utilisent exclusivement l’identité
+de la session. Un administrateur peut créer un compte membre actif depuis
+Tableau de bord → Gérer les accès; il transmet les identifiants au membre par
+un canal sûr.
+
+Les requêtes API qui modifient des données doivent provenir de la même origine :
+le serveur vérifie `Origin` (ou `Referer`) et rejette les requêtes signalées
+`Sec-Fetch-Site: cross-site`. Les applications doivent donc être servies par le
+backend sur la même origine que l’API. Les cookies de session sont `HttpOnly`,
+`SameSite=Lax` et limités à huit heures; en production, ils exigent HTTPS et
+utilisent le préfixe `__Host-`.
 
 Plusieurs modules des applications ne sont pas encore migrés vers PostgreSQL.
 Le paiement ne peut pas être activé sans les identifiants et webhooks officiels

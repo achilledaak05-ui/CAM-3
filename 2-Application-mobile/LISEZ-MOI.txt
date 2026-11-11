@@ -1,18 +1,25 @@
 2 · APPLICATION MOBILE
 ======================
 
-Ouvrir : index.html  (double-clic)
-Accès libre, sans identifiant ni mot de passe.
+Ouvrir en production : `https://<votre-domaine>/2-Application-mobile/`
+La connexion membre et les inscriptions nécessitent le backend CAM sur la
+même origine. En production, utilisez HTTPS. L’adresse `localhost` est réservée
+aux essais locaux; ne saisissez pas de mot de passe sur un site HTTP public ou
+dans un fichier ouvert directement.
 
 Ce dossier contient tout ce qu'il faut : index.html, app.js, theme.css,
 store.js, cam.js, qrcode.js. Aucun autre dossier n'est nécessaire.
 
-Écrans : accueil, membres, activités et inscriptions aux événements,
+Écrans : accueil, connexion et profil personnel, carte de membre,
+activités et inscriptions aux événements,
 enseignements, vie spirituelle, contributions, départements, notifications
 et carte de membre. Le pointage des inscrits se fait depuis le tableau de bord.
 
 Le bouton « Ouvrir la page de contribution » renvoie vers le dossier voisin
-3-E-Offring. Servie par le backend Node.js, l’application charge les membres
-et événements depuis PostgreSQL et enregistre les inscriptions via l’API.
-Les fichiers ouverts directement ou avec Live Server seul restent en mode
-local et ne partagent pas les données entre appareils.
+3-E-Offring. Servie par le backend Node.js, l’application charge les événements
+publics et uniquement le profil/les inscriptions du membre connecté depuis
+PostgreSQL. Aucun annuaire de membres n’est exposé à l’application mobile.
+Un administrateur crée les comptes membres dans Tableau de bord → Gérer les
+accès. Il remet l’identifiant et le mot de passe initial au membre par un canal
+sûr. Les fichiers ouverts directement ou avec Live Server seul ne permettent
+pas de connexion membre ni d’inscription sécurisée.
